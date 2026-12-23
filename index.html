@@ -1,0 +1,2402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PharmaCRM Expense Tracker — Multi-Country Model App</title>
+<style>
+  :root {
+    --bg: #f4f7f9;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-subtle: #64748b;
+    --sidebar: #0b192c;
+    --sidebar-hover: #152b47;
+    --sidebar-active: #0f766e;
+    --primary: #0f766e;
+    --primary-hover: #0d625b;
+    --primary-soft: #ccfbf1;
+    --primary-text: #115e59;
+    --blue: #2563eb;
+    --blue-soft: #dbeafe;
+    --amber: #d97706;
+    --amber-soft: #fef3c7;
+    --emerald: #059669;
+    --emerald-soft: #d1fae5;
+    --rose: #dc2626;
+    --rose-soft: #fee2e2;
+    --violet: #7c3aed;
+    --violet-soft: #ede9fe;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow: 0 4px 14px rgba(15, 23, 42, 0.07);
+    --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.16);
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: var(--font); background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  button, input, select, textarea { font-family: inherit; font-size: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Layout */
+  .app-shell { display: flex; min-height: 100vh; }
+  .sidebar {
+    width: 248px; flex-shrink: 0; background: var(--sidebar); color: #e2e8f0;
+    display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; z-index: 20;
+    transition: transform 0.2s ease;
+  }
+  .brand {
+    padding: 20px 18px; border-bottom: 1px solid rgba(255,255,255,0.08);
+    display: flex; align-items: center; gap: 11px;
+  }
+  .brand-icon {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(135deg, #14b8a6, #0f766e);
+    display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 16px;
+    box-shadow: 0 4px 10px rgba(20, 184, 166, 0.35);
+  }
+  .brand-text strong { display: block; font-size: 15px; color: #fff; letter-spacing: -0.01em; }
+  .brand-text span { font-size: 11px; color: #94a3b8; }
+
+  .nav { padding: 14px 10px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .nav-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; padding: 12px 12px 4px; font-weight: 600; }
+  .nav-btn {
+    width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border: none; background: transparent; color: #cbd5e1; border-radius: 8px;
+    cursor: pointer; text-align: left; font-weight: 500; transition: all 0.15s; position: relative;
+  }
+  .nav-btn:hover { background: var(--sidebar-hover); color: #fff; }
+  .nav-btn.active { background: var(--sidebar-active); color: #fff; font-weight: 600; box-shadow: 0 2px 8px rgba(15, 118, 110, 0.4); }
+  .nav-btn svg { width: 17px; height: 17px; flex-shrink: 0; opacity: 0.9; }
+  .nav-badge {
+    margin-left: auto; background: #f59e0b; color: #fff; font-size: 11px; font-weight: 700;
+    padding: 1px 7px; border-radius: 99px; min-width: 22px; text-align: center;
+  }
+  .sidebar-foot {
+    padding: 14px 16px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 11.5px; color: #94a3b8;
+  }
+  .sidebar-foot .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #10b981; margin-right: 6px; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  /* Topbar */
+  .topbar {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 12px 24px; display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; position: sticky; top: 0; z-index: 15; flex-wrap: wrap;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 12px; }
+  .mobile-menu-btn {
+    display: none; border: 1px solid var(--border); background: var(--surface); border-radius: 8px;
+    padding: 7px; cursor: pointer; color: var(--text);
+  }
+  .page-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .page-sub { margin: 1px 0 0; font-size: 12px; color: var(--text-subtle); }
+
+  .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .role-switcher {
+    display: flex; align-items: center; background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 9px; padding: 3px; gap: 2px;
+  }
+  .role-pill {
+    border: none; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 600;
+    padding: 5px 10px; border-radius: 6px; cursor: pointer; transition: all 0.15s;
+  }
+  .role-pill.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-sm); }
+  .actor-select {
+    padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px;
+    background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 500; max-width: 220px;
+  }
+
+  .content { padding: 20px 24px 40px; max-width: 1440px; width: 100%; margin: 0 auto; }
+
+  /* Cards & Grids */
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm); overflow: hidden;
+  }
+  .card-header {
+    padding: 15px 18px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .card-title { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; }
+  .card-sub { font-size: 12px; color: var(--text-subtle); margin-top: 2px; }
+  .card-body { padding: 18px; }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px; box-shadow: var(--shadow-sm); position: relative; overflow: hidden;
+  }
+  .kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--primary); }
+  .kpi.blue::before { background: var(--blue); }
+  .kpi.amber::before { background: var(--amber); }
+  .kpi.emerald::before { background: var(--emerald); }
+  .kpi.violet::before { background: var(--violet); }
+  .kpi.rose::before { background: var(--rose); }
+  .kpi-label { font-size: 11.5px; color: var(--text-subtle); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi-val { font-size: 22px; font-weight: 800; margin: 6px 0 3px; letter-spacing: -0.02em; color: var(--text); }
+  .kpi-meta { font-size: 11.5px; color: var(--text-muted); }
+
+  .grid-2 { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; margin-bottom: 18px; }
+  .grid-equal { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+  .mb-16 { margin-bottom: 16px; }
+
+  /* Filter Bar */
+  .filter-bar {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px 16px; margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    box-shadow: var(--shadow-sm);
+  }
+  .filter-group { display: flex; flex-direction: column; gap: 3px; min-width: 148px; }
+  .filter-group label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--text-subtle); letter-spacing: 0.04em; }
+  .filter-group select, .filter-group input {
+    padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-2); color: var(--text); font-size: 12.5px;
+  }
+  .filter-spacer { flex: 1; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid transparent;
+    font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s; white-space: nowrap;
+  }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-secondary { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
+  .btn-secondary:hover:not(:disabled) { background: var(--surface-2); }
+  .btn-emerald { background: var(--emerald); color: #fff; }
+  .btn-emerald:hover:not(:disabled) { background: #047857; }
+  .btn-rose { background: var(--rose); color: #fff; }
+  .btn-rose:hover:not(:disabled) { background: #b91c1c; }
+  .btn-ghost { background: transparent; color: var(--text-muted); padding: 6px 9px; }
+  .btn-ghost:hover { background: var(--surface-2); color: var(--text); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+  .btn svg { width: 15px; height: 15px; }
+
+  /* Badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap;
+  }
+  .badge-pending { background: var(--amber-soft); color: #92400e; }
+  .badge-approved { background: var(--emerald-soft); color: #065f46; }
+  .badge-rejected { background: var(--rose-soft); color: #991b1b; }
+  .badge-teal { background: var(--primary-soft); color: var(--primary-text); }
+  .badge-blue { background: var(--blue-soft); color: #1e40af; }
+  .badge-violet { background: var(--violet-soft); color: #5b21b6; }
+  .badge-slate { background: #e2e8f0; color: #334155; }
+
+  /* Tabs */
+  .tabs { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 2px; }
+  .tab-btn {
+    border: none; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 600;
+    padding: 5px 11px; border-radius: 6px; cursor: pointer; transition: all 0.15s;
+  }
+  .tab-btn.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-sm); }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  th {
+    background: var(--surface-2); color: var(--text-subtle); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 14px; border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td { padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #f8fafc; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: #f0fdfa; }
+  .text-right { text-align: right; }
+  .text-center { text-align: center; }
+
+  /* Progress / Distribution mini bar */
+  .dist-bar { display: flex; height: 8px; width: 120px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+  .dist-bar span { display: block; height: 100%; }
+  .bar-spent { background: #0f766e; }
+  .bar-pending { background: #f59e0b; }
+  .bar-avail { background: #60a5fa; }
+
+  /* Breadcrumbs */
+  .breadcrumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-subtle); }
+  .crumb-btn {
+    border: none; background: transparent; color: var(--primary); font-weight: 600; cursor: pointer; padding: 2px 4px; border-radius: 4px;
+  }
+  .crumb-btn:hover { background: var(--primary-soft); }
+  .crumb-current { color: var(--text); font-weight: 700; }
+
+  /* Chart */
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11.5px; color: var(--text-muted); margin-top: 8px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-swatch { width: 10px; height: 10px; border-radius: 3px; }
+  .svg-chart { width: 100%; height: auto; display: block; }
+  .chart-tooltip {
+    position: fixed; pointer-events: none; background: #0f172a; color: #fff; padding: 9px 12px;
+    border-radius: 8px; font-size: 12px; box-shadow: var(--shadow-lg); z-index: 1000; display: none;
+    line-height: 1.5; max-width: 260px;
+  }
+
+  /* Activity Breakdown Bars */
+  .act-bar-row { margin-bottom: 11px; }
+  .act-bar-row:last-child { margin-bottom: 0; }
+  .act-bar-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; gap: 8px; }
+  .act-bar-name { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .act-bar-val { font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+  .act-track { height: 7px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+  .act-fill { height: 100%; background: linear-gradient(90deg, #0f766e, #14b8a6); border-radius: 99px; }
+
+  /* Forms */
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .form-field { display: flex; flex-direction: column; gap: 5px; }
+  .form-field.full { grid-column: 1 / -1; }
+  .form-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+  .form-field label .req { color: var(--rose); }
+  .form-field input, .form-field select, .form-field textarea {
+    padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: 8px;
+    background: var(--surface); color: var(--text); transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .form-field input:focus, .form-field select:focus, .form-field textarea:focus {
+    outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  }
+  .form-hint { font-size: 11.5px; color: var(--text-subtle); }
+
+  /* Photo Upload Box */
+  .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .upload-box {
+    border: 2px dashed var(--border-strong); border-radius: 10px; padding: 14px; text-align: center;
+    background: var(--surface-2); transition: all 0.15s; position: relative;
+  }
+  .upload-box.filled { border-style: solid; border-color: var(--emerald); background: #f0fdf4; }
+  .upload-box.missing { border-color: #fca5a5; background: #fef2f2; }
+  .upload-preview { width: 100%; height: 135px; object-fit: cover; border-radius: 7px; margin-bottom: 8px; cursor: zoom-in; border: 1px solid var(--border); }
+  .upload-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+  /* Approval Cards */
+  .approval-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 16px; }
+  .approval-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .approval-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .approval-body { padding: 14px 16px; flex: 1; display: flex; flex-direction: column; gap: 11px; }
+  .photo-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .photo-tile { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); cursor: zoom-in; background: #f1f5f9; }
+  .photo-tile img { width: 100%; height: 116px; object-fit: cover; display: block; transition: transform 0.2s; }
+  .photo-tile:hover img { transform: scale(1.03); }
+  .photo-caption {
+    position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(transparent, rgba(15,23,42,0.82));
+    color: #fff; font-size: 10.5px; font-weight: 700; padding: 12px 8px 5px; letter-spacing: 0.02em;
+  }
+  .approval-foot { padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface-2); display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+
+  /* Balance preview banner */
+  .balance-strip {
+    background: linear-gradient(135deg, #0b192c, #0f766e); color: #fff; border-radius: var(--radius);
+    padding: 18px 20px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px;
+  }
+  .bal-item span { display: block; font-size: 11px; color: rgba(255,255,255,0.75); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+  .bal-item strong { display: block; font-size: 20px; font-weight: 800; margin-top: 4px; }
+
+  /* Expandable Manager Row */
+  .expand-row td { background: #f8fafc; padding: 0; }
+  .expand-inner { padding: 14px 18px 18px 42px; border-left: 3px solid var(--primary); }
+
+  /* Activity Chips in Settings */
+  .activity-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 7px; background: var(--surface-2);
+  }
+  .activity-item strong { font-size: 13px; }
+
+  /* Modals & Drawer */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.58); z-index: 100;
+    display: none; align-items: center; justify-content: center; padding: 20px; backdrop-filter: blur(2px);
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface); border-radius: 14px; max-width: 720px; width: 100%; max-height: 90vh;
+    overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow-lg);
+  }
+  .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .modal-head h3 { margin: 0; font-size: 16px; }
+  .modal-body { padding: 18px 20px; overflow-y: auto; }
+  .modal-foot { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; background: var(--surface-2); }
+  .lightbox-img { width: 100%; max-height: 68vh; object-fit: contain; border-radius: 8px; background: #0f172a; }
+
+  /* Side Drawer */
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.45); z-index: 95; display: none; justify-content: flex-end; }
+  .drawer-backdrop.open { display: flex; }
+  .drawer { width: min(620px, 100%); background: var(--surface); height: 100%; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); }
+
+  /* Toast */
+  .toast-wrap { position: fixed; bottom: 20px; right: 20px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }
+  .toast {
+    background: #0f172a; color: #fff; padding: 11px 16px; border-radius: 9px; font-size: 13px; font-weight: 500;
+    box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: 8px; animation: slideIn 0.2s ease;
+    border-left: 4px solid #10b981;
+  }
+  .toast.error { border-left-color: #ef4444; }
+  .toast.warn { border-left-color: #f59e0b; }
+  @keyframes slideIn { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+  /* Info Banner */
+  .notice {
+    padding: 10px 14px; border-radius: 9px; font-size: 12.5px; display: flex; align-items: center; gap: 9px; margin-bottom: 14px;
+    border: 1px solid #99f6e4; background: #f0fdfa; color: #115e59;
+  }
+  .notice.warn { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+  .notice.danger { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
+
+  .empty-state { text-align: center; padding: 38px 20px; color: var(--text-subtle); }
+  .muted { color: var(--text-subtle); }
+  .small { font-size: 12px; }
+  .fw-700 { font-weight: 700; }
+  .fw-600 { font-weight: 600; }
+  .flex-center { display: flex; align-items: center; gap: 8px; }
+  .flex-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  /* Responsive */
+  @media (max-width: 1180px) {
+    .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 900px) {
+    .sidebar { position: fixed; left: 0; transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .mobile-menu-btn { display: inline-flex; }
+    .grid-equal { grid-template-columns: 1fr; }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .balance-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .approval-grid { grid-template-columns: 1fr; }
+    .form-grid, .upload-grid { grid-template-columns: 1fr; }
+    .content { padding: 14px; }
+    .topbar { padding: 10px 14px; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-icon">Px</div>
+      <div class="brand-text">
+        <strong>PharmaCRM Expense</strong>
+        <span>Cameroon A2P · 4 Countries Model</span>
+      </div>
+    </div>
+    <nav class="nav" id="sidebarNav">
+      <div class="nav-label">Overview</div>
+      <button class="nav-btn active" data-view="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+        Dashboard &amp; Charts
+      </button>
+      <button class="nav-btn" data-view="reports">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 4 5-6"/></svg>
+        Manager-Wise Reports
+      </button>
+
+      <div class="nav-label">Operations</div>
+      <button class="nav-btn" data-view="approvals">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Manager Validation
+        <span class="nav-badge" id="pendingBadge">0</span>
+      </button>
+      <button class="nav-btn" data-view="funds">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+        Funds &amp; Distribution
+      </button>
+      <button class="nav-btn" data-view="submit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        Submit CRM Activity
+      </button>
+
+      <div class="nav-label">Configuration</div>
+      <button class="nav-btn" data-view="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        Countries, Teams &amp; Activities
+      </button>
+    </nav>
+    <div class="sidebar-foot">
+      <div><span class="dot"></span>Local Model Mode (saved in browser)</div>
+      <div style="margin-top:4px; color:#64748b;" id="sidebarMeta">4 Countries · 14 Teams · 100 Reps</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle Menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        </button>
+        <div>
+          <h1 class="page-title" id="pageTitle">Dashboard &amp; Charts</h1>
+          <p class="page-sub" id="pageSub">Country → Team → Manager → Medical Rep fund flow &amp; balances</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="role-switcher" title="Switch perspective to test Admin, Manager, or Medical Rep flows">
+          <button class="role-pill active" data-role="admin">Admin</button>
+          <button class="role-pill" data-role="manager">Manager</button>
+          <button class="role-pill" data-role="rep">Medical Rep</button>
+        </div>
+        <select class="actor-select" id="actorSelect" style="display:none;"></select>
+      </div>
+    </header>
+
+    <main class="content" id="viewContainer"></main>
+  </div>
+</div>
+
+<!-- Chart Tooltip -->
+<div class="chart-tooltip" id="chartTooltip"></div>
+
+<!-- Generic Modal (Lightbox / Reject / Quick Actions) -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal" id="modalBox">
+    <div class="modal-head">
+      <h3 id="modalTitle">Preview</h3>
+      <button class="btn btn-ghost btn-sm" id="modalClose" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<!-- Rep Ledger Drawer -->
+<div class="drawer-backdrop" id="drawerBackdrop">
+  <div class="drawer">
+    <div class="modal-head">
+      <div>
+        <h3 id="drawerTitle">Rep Ledger</h3>
+        <div class="small muted" id="drawerSub"></div>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="drawerClose">✕</button>
+    </div>
+    <div class="modal-body" id="drawerBody"></div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "pharmacrm_expense_model_v2";
+
+  const DEFAULT_ACTIVITIES = [
+    "STAFF MEET (Réunion de Staff)",
+    "ROUND TABLE (Table Ronde)",
+    "CLINICAL PRESENTATION (Présentation Clinique)",
+    "ONE ON ONE BRIEFING (Entretien Individuel)",
+    "AFTER WORK",
+    "CONGRESS / INSCRIPTION",
+    "SPONSORING",
+    "RP",
+    "SUPER BONJOUR",
+    "BONNE DE CARBURE",
+    "Other:"
+  ];
+
+  // Deterministic PRNG for clean, repeatable demo data
+  function createRng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // Generate clean inline SVG receipt/activity data URLs so demo works 100% offline
+  function makeBillSvg(title, amount, currency, date, ref) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
+      <rect width="480" height="320" fill="#e2e8f0"/>
+      <rect x="95" y="18" width="290" height="284" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+      <rect x="95" y="18" width="290" height="46" rx="6" fill="#0f766e"/>
+      <text x="240" y="47" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#fff" text-anchor="middle">OFFICIAL RECEIPT / FACTURE</text>
+      <text x="118" y="88" font-family="monospace" font-size="12" fill="#475569">REF: ${escXml(ref)}</text>
+      <text x="362" y="88" font-family="monospace" font-size="12" fill="#475569" text-anchor="end">${escXml(date)}</text>
+      <line x1="115" y1="102" x2="365" y2="102" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+      <text x="118" y="130" font-family="Arial,sans-serif" font-size="13" font-weight="bold" fill="#0f172a">Activity Expense</text>
+      <text x="118" y="150" font-family="Arial,sans-serif" font-size="12" fill="#334155">${escXml(title.slice(0, 34))}</text>
+      <text x="118" y="180" font-family="Arial,sans-serif" font-size="12" fill="#475569">Catering / Venue / Logistics</text>
+      <text x="362" y="180" font-family="monospace" font-size="12" fill="#0f172a" text-anchor="end">${escXml(currency)} ${Number(amount).toLocaleString()}</text>
+      <line x1="115" y1="200" x2="365" y2="200" stroke="#0f172a" stroke-width="1.5"/>
+      <text x="118" y="212" font-family="Arial,sans-serif" font-size="14" font-weight="bold" fill="#0f172a">TOTAL PAID</text>
+      <text x="362" y="212" font-family="monospace" font-size="16" font-weight="bold" fill="#0f766e" text-anchor="end">${escXml(currency)} ${Number(amount).toLocaleString()}</text>
+      <rect x="195" y="226" width="90" height="30" rx="4" fill="none" stroke="#059669" stroke-width="2" transform="rotate(-6 240 241)"/>
+      <text x="240" y="246" font-family="Arial,sans-serif" font-size="12" font-weight="bold" fill="#059669" text-anchor="middle" transform="rotate(-6 240 241)">PAID ✓</text>
+    </svg>`;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  function makeEventSvg(activity, stakeholder, date, bg1, bg2) {
+    const shortAct = activity.length > 28 ? activity.slice(0, 27) + "…" : activity;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
+      <defs>
+        <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${bg1}"/>
+          <stop offset="100%" stop-color="${bg2}"/>
+        </linearGradient>
+      </defs>
+      <rect width="480" height="320" fill="url(#g)"/>
+      <circle cx="90" cy="175" r="24" fill="rgba(255,255,255,0.28)"/>
+      <rect x="64" y="204" width="52" height="58" rx="18" fill="rgba(255,255,255,0.25)"/>
+      <circle cx="170" cy="160" r="26" fill="rgba(255,255,255,0.34)"/>
+      <rect x="140" y="191" width="60" height="68" rx="20" fill="rgba(255,255,255,0.3)"/>
+      <circle cx="255" cy="165" r="25" fill="rgba(255,255,255,0.3)"/>
+      <rect x="227" y="195" width="56" height="64" rx="20" fill="rgba(255,255,255,0.26)"/>
+      <circle cx="340" cy="158" r="27" fill="rgba(255,255,255,0.36)"/>
+      <rect x="309" y="190" width="62" height="70" rx="20" fill="rgba(255,255,255,0.32)"/>
+      <circle cx="408" cy="178" r="22" fill="rgba(255,255,255,0.26)"/>
+      <rect x="383" y="204" width="50" height="56" rx="16" fill="rgba(255,255,255,0.22)"/>
+      <rect x="26" y="24" width="428" height="72" rx="10" fill="rgba(15,23,42,0.52)"/>
+      <text x="44" y="54" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#fff">${escXml(shortAct)}</text>
+      <text x="44" y="78" font-family="Arial,sans-serif" font-size="12.5" fill="#e2e8f0">Photo Proof · ${escXml(stakeholder.slice(0, 26))} · ${escXml(date)}</text>
+      <rect x="366" y="272" width="90" height="24" rx="12" fill="rgba(255,255,255,0.22)"/>
+      <text x="411" y="288" font-family="Arial,sans-serif" font-size="10.5" font-weight="bold" fill="#fff" text-anchor="middle">EVENT PROOF</text>
+    </svg>`;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  function escXml(s) {
+    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function escHtml(s) {
+    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function buildSeedState() {
+    const rng = createRng(20261222);
+    const countries = [
+      { id: "c1", name: "Cameroon", currency: "XAF", code: "CM" },
+      { id: "c2", name: "Country 2 (Sample)", currency: "XAF", code: "C2" },
+      { id: "c3", name: "Country 3 (Sample)", currency: "XAF", code: "C3" },
+      { id: "c4", name: "Country 4 (Sample)", currency: "XAF", code: "C4" }
+    ];
+
+    // Real Cameroon A2P reference hierarchy (no passwords/credentials stored)
+    const teams = [
+      { id: "t_a2p_baf", countryId: "c1", division: "A2P", name: "A2P — Bafoussam (SVR)", managerId: "m_emmanuel" },
+      { id: "t_a2p_dla", countryId: "c1", division: "A2P", name: "A2P — Douala (SVR)", managerId: "m_caroline" },
+      { id: "t_a2p_yde", countryId: "c1", division: "A2P", name: "A2P — Yaounde / North (SVR)", managerId: "m_djanang" },
+      { id: "t_a2p_dir", countryId: "c1", division: "A2P", name: "A2P — Direct / Leadership", managerId: "m_kannan" },
+      // Template teams for Countries 2–4 to demonstrate multi-country scaling
+      { id: "t_c2_1", countryId: "c2", division: "DIV-1", name: "Team A (Template)", managerId: "m_c2_1" },
+      { id: "t_c2_2", countryId: "c2", division: "DIV-1", name: "Team B (Template)", managerId: "m_c2_2" },
+      { id: "t_c3_1", countryId: "c3", division: "DIV-1", name: "Team A (Template)", managerId: "m_c3_1" },
+      { id: "t_c3_2", countryId: "c3", division: "DIV-1", name: "Team B (Template)", managerId: "m_c3_2" },
+      { id: "t_c4_1", countryId: "c4", division: "DIV-1", name: "Team A (Template)", managerId: "m_c4_1" }
+    ];
+
+    const managers = [
+      { id: "m_emmanuel", countryId: "c1", teamId: "t_a2p_baf", empId: "NCAMA2P13", hq: "Bafoussam", designation: "SVR", reportingTo: "Kannan Perumal (CM)", status: "Active", name: "Noupeyou Tchatue Emmanuel" },
+      { id: "m_caroline", countryId: "c1", teamId: "t_a2p_dla", empId: "NCAMA2P01", hq: "Douala", designation: "SVR", reportingTo: "Kannan Perumal (CM)", status: "Active", name: "Tsimi Caroline" },
+      { id: "m_djanang", countryId: "c1", teamId: "t_a2p_yde", empId: "NCAMA2P16", hq: "Yaounde", designation: "SVR", reportingTo: "Sebin (BM · Hold)", status: "Active", name: "Djanang Herve" },
+      { id: "m_kannan", countryId: "c1", teamId: "t_a2p_dir", empId: "MCACASVR1", hq: "Douala", designation: "CM", reportingTo: "Marketing GGM (MCACAGGM1)", status: "Active", name: "Kannan Perumal" },
+      { id: "m_c2_1", countryId: "c2", teamId: "t_c2_1", empId: "C2-SVR-01", hq: "Capital HQ", designation: "SVR", reportingTo: "Country 2 CM", status: "Active", name: "Sample Manager 2A" },
+      { id: "m_c2_2", countryId: "c2", teamId: "t_c2_2", empId: "C2-SVR-02", hq: "West HQ", designation: "SVR", reportingTo: "Country 2 CM", status: "Active", name: "Sample Manager 2B" },
+      { id: "m_c3_1", countryId: "c3", teamId: "t_c3_1", empId: "C3-SVR-01", hq: "North HQ", designation: "SVR", reportingTo: "Country 3 CM", status: "Active", name: "Sample Manager 3A" },
+      { id: "m_c3_2", countryId: "c3", teamId: "t_c3_2", empId: "C3-SVR-02", hq: "South HQ", designation: "SVR", reportingTo: "Country 3 CM", status: "Active", name: "Sample Manager 3B" },
+      { id: "m_c4_1", countryId: "c4", teamId: "t_c4_1", empId: "C4-SVR-01", hq: "Central HQ", designation: "SVR", reportingTo: "Country 4 CM", status: "Active", name: "Sample Manager 4A" }
+    ];
+
+    // Real Cameroon A2P Field Force Roster (exact names, IDs, HQs, designations, statuses)
+    const cameroonReps = [
+      // Bafoussam — Noupeyou Tchatue Emmanuel (SVR)
+      { code: "MCACAMR13", name: "MBOUOPDA DELPHINE", hq: "Bafoussam", teamId: "t_a2p_baf", managerId: "m_emmanuel", status: "Active" },
+      { code: "MCACAMR14", name: "AWOUMKENG HYANCINTHE", hq: "Bafoussam", teamId: "t_a2p_baf", managerId: "m_emmanuel", status: "Active" },
+      { code: "MCACAMR15", name: "PATHEGOU FABRICE", hq: "Bafoussam", teamId: "t_a2p_baf", managerId: "m_emmanuel", status: "Active" },
+      { code: "NCAMA2P15", name: "Tanue Mispa", hq: "Bafoussam", teamId: "t_a2p_baf", managerId: "m_emmanuel", status: "Active" },
+      { code: "NCAMA2P13i", name: "Noupeyou Tchatue Emmanuel (Ind)", hq: "Bafoussam", teamId: "t_a2p_baf", managerId: "m_emmanuel", status: "Vacant" },
+
+      // Douala — Tsimi Caroline (SVR)
+      { code: "MCACAMR7", name: "NGUEFACK BERTIN", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "MCACAMR8", name: "NOUBISSI MEGANE", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "MCACAMR9", name: "MADONDJEU FARELLE", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "MCACAMR10", name: "OKPU EGBE YVETTE", hq: "FAKO", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P10", name: "Cadige Nana", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P06", name: "Moussima Liliane", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P02", name: "Ngon Sayou Martin Dieu-Beni", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P08", name: "Nguessong Rita", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P05", name: "Soh Silatsa David", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P03", name: "Tchouassi Myreille", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P04", name: "Tchuitcheu Malaucher", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P07", name: "Yankam Elodie", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Active" },
+      { code: "NCAMA2P01i", name: "Tsimi Caroline (Ind)", hq: "Douala", teamId: "t_a2p_dla", managerId: "m_caroline", status: "Vacant" },
+
+      // Yaounde / Garoua / Ngaoundere — Djanang Herve (SVR under Sebin BM)
+      { code: "MCACAMR11", name: "MAURINE BAKARA", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "NCAMA2P21", name: "Boutcha Phalonne", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "NCAMA2P19", name: "Kouekam Annie", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "NCAMA2P17", name: "Mego Leon", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "NCAMA2P18", name: "Mekuate Vanessa", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "NCAMA2P20", name: "Tayou Nana Urbain", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "NCAMA2P22", name: "Tujilo Nana Ibrahim", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "MCACAMR4", name: "KOLWE DAIKREO", hq: "Garoua", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "MCACAMR5", name: "DAWANG Mathieu", hq: "Ngaoundere", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Active" },
+      { code: "NCAMA2P16i", name: "Djanang Herve (Ind)", hq: "Yaounde", teamId: "t_a2p_yde", managerId: "m_djanang", status: "Vacant" },
+
+      // Direct / CM / Admin reporting MRs
+      { code: "MCACAMR1", name: "Kannan (Ind)", hq: "Douala", teamId: "t_a2p_dir", managerId: "m_kannan", status: "Active" },
+      { code: "MCCAMR240", name: "NGUENANG PATRICIA", hq: "Yaounde", teamId: "t_a2p_dir", managerId: "m_kannan", status: "Active" },
+      { code: "MCCAMR250", name: "KOMGUEP HENRI", hq: "Yaounde", teamId: "t_a2p_dir", managerId: "m_kannan", status: "Active" },
+      { code: "MCCAMR300", name: "OUMAROU IBRAHIM", hq: "Maroua", teamId: "t_a2p_dir", managerId: "m_kannan", status: "Active" },
+      { code: "MCACAMR2", name: "Sebin (Ind)", hq: "Yaounde", teamId: "t_a2p_dir", managerId: "m_kannan", status: "Vacant" }
+    ];
+
+    const reps = [];
+    const allocations = [];
+    const distributions = [];
+    const repReports = [];
+    const activities = [];
+
+    cameroonReps.forEach((cr, idx) => {
+      reps.push({
+        id: `r_${cr.code.toLowerCase()}`,
+        countryId: "c1",
+        teamId: cr.teamId,
+        managerId: cr.managerId,
+        name: cr.name,
+        code: cr.code,
+        hq: cr.hq,
+        status: cr.status
+      });
+    });
+
+    // Sample placeholder reps for Countries 2–4
+    const sampleTeamCounts = [
+      { cid: "c2", tid: "t_c2_1", mid: "m_c2_1", prefix: "C2A", count: 8 },
+      { cid: "c2", tid: "t_c2_2", mid: "m_c2_2", prefix: "C2B", count: 7 },
+      { cid: "c3", tid: "t_c3_1", mid: "m_c3_1", prefix: "C3A", count: 8 },
+      { cid: "c3", tid: "t_c3_2", mid: "m_c3_2", prefix: "C3B", count: 7 },
+      { cid: "c4", tid: "t_c4_1", mid: "m_c4_1", prefix: "C4A", count: 8 }
+    ];
+    sampleTeamCounts.forEach(st => {
+      for (let i = 1; i <= st.count; i++) {
+        reps.push({
+          id: `r_${st.prefix}_${i}`,
+          countryId: st.cid,
+          teamId: st.tid,
+          managerId: st.mid,
+          name: `Rep ${st.prefix}-${String(i).padStart(2, "0")} (Sample)`,
+          code: `${st.prefix}-MR${String(i).padStart(2, "0")}`,
+          hq: "Regional HQ",
+          status: "Active"
+        });
+      }
+    });
+
+    // Allocations (realistic XAF / FCFA budgets)
+    let allocSeq = 1, distSeq = 1, repRptSeq = 1;
+    const mgrBudgets = {
+      m_emmanuel: 2800000,
+      m_caroline: 7200000,
+      m_djanang: 5600000,
+      m_kannan: 2400000,
+      m_c2_1: 3800000,
+      m_c2_2: 3200000,
+      m_c3_1: 3500000,
+      m_c3_2: 3000000,
+      m_c4_1: 3600000
+    };
+
+    managers.forEach((m, ti) => {
+      const budget = mgrBudgets[m.id] || 3000000;
+      allocations.push({
+        id: `AL-${String(allocSeq++).padStart(3, "0")}`,
+        date: `2026-11-0${Math.min(9, 2 + ti)}`,
+        countryId: m.countryId,
+        teamId: m.teamId,
+        managerId: m.id,
+        amount: budget,
+        note: m.countryId === "c1" ? "Q4 A2P Cameroon CRM budget allocation" : "Q4 CRM budget (sample)"
+      });
+
+      const myActiveReps = reps.filter(r => r.managerId === m.id && r.status === "Active");
+      const distTarget = Math.round(budget * (0.72 + rng() * 0.14) / 10000) * 10000;
+      const base = Math.floor(distTarget / Math.max(1, myActiveReps.length) / 10000) * 10000;
+
+      myActiveReps.forEach((r, ri) => {
+        const variance = Math.floor((rng() - 0.35) * 6) * 15000;
+        const amt = Math.max(150000, base + variance);
+        distributions.push({
+          id: `DS-${String(distSeq++).padStart(3, "0")}`,
+          date: `2026-11-${String(10 + ((ri + ti) % 10)).padStart(2, "0")}`,
+          countryId: r.countryId,
+          teamId: r.teamId,
+          managerId: m.id,
+          repId: r.id,
+          amount: amt,
+          note: m.countryId === "c1" ? `A2P CRM advance (${r.hq})` : "Initial CRM advance"
+        });
+        if (rng() > 0.1) {
+          repReports.push({
+            id: `FR-${String(repRptSeq++).padStart(3, "0")}`,
+            date: `2026-11-${String(13 + ((ri + ti) % 10)).padStart(2, "0")}`,
+            countryId: r.countryId,
+            teamId: r.teamId,
+            managerId: m.id,
+            repId: r.id,
+            amount: amt,
+            reference: `TXN-${r.code}`,
+            note: "Confirmed funds received by delegate"
+          });
+        }
+      });
+
+      // Keep total distributed under manager allocation
+      const distList = distributions.filter(d => d.managerId === m.id);
+      const sum = distList.reduce((s, d) => s + d.amount, 0);
+      if (sum > budget * 0.92) {
+        const scale = (budget * 0.84) / sum;
+        distList.forEach(d => {
+          d.amount = Math.round((d.amount * scale) / 5000) * 5000;
+          const rr = repReports.find(x => x.repId === d.repId);
+          if (rr) rr.amount = d.amount;
+        });
+      }
+    });
+
+    // Seed realistic Cameroon A2P & multi-country CRM activities
+    const stakeholders = [
+      "Dr. Alain Kamga — Hôpital Général Douala",
+      "Dr. Sandrine Mbarga — CHU Yaoundé",
+      "Pharmacie du Rond-Point (Bafoussam)",
+      "Dr. Jean-Paul Nkodo (Cardiologue)",
+      "Dr. Chantal Eyong — Clinic FAKO",
+      "Pharmacie Centrale (Yaoundé)",
+      "Dr. Ibrahim Bello — Hôpital Régional Garoua",
+      "Dr. Mireille Tchuente (Pédiatre)",
+      "Pharmacie de l'Avenir (Douala)",
+      "Dr. Samuel Fru — Polyclinique Ngaoundéré",
+      "Association des Pharmaciens (Key Stakeholder)"
+    ];
+    const palettes = [
+      ["#0f766e", "#1e3a5f"], ["#1d4ed8", "#0f766e"], ["#4f46e5", "#0e7490"],
+      ["#b45309", "#7c2d12"], ["#065f46", "#1e293b"], ["#6d28d9", "#1e40af"]
+    ];
+
+    const seedSpecs = [
+      // Pending — Cameroon A2P (ready for SVR Manager Validation right away!)
+      { code: "MCACAMR7", actI: 0, stType: "Doctor", amount: 185000, status: "pending", date: "2026-12-20", note: "Réunion de Staff — 14 médecins à l'Hôpital Général de Douala." },
+      { code: "MCACAMR13", actI: 1, stType: "Doctor", amount: 220000, status: "pending", date: "2026-12-19", note: "Table Ronde Bafoussam — 9 spécialistes invités." },
+      { code: "MCACAMR11", actI: 2, stType: "Doctor", amount: 165000, status: "pending", date: "2026-12-19", note: "Présentation Clinique CHU Yaoundé — nouveau protocole." },
+      { code: "NCAMA2P06", actI: 4, stType: "Doctor", amount: 140000, status: "pending", date: "2026-12-18", note: "After Work networking avec les prescripteurs clés." },
+      { code: "MCACAMR4", actI: 8, stType: "Pharmacist", amount: 85000, status: "pending", date: "2026-12-18", note: "Super Bonjour petit-déjeuner équipe officine Garoua." },
+      { code: "MCACAMR5", actI: 9, stType: "Other Key Stakeholder", amount: 65000, status: "pending", date: "2026-12-17", note: "Bonne de carbure — tournée régionale Ngaoundéré." },
+      { code: "MCACAMR10", actI: 6, stType: "Other Key Stakeholder", amount: 210000, status: "pending", date: "2026-12-17", note: "Sponsoring journée médicale clinique FAKO." },
+      { code: "MCCAMR240", actI: 5, stType: "Doctor", amount: 260000, status: "pending", date: "2026-12-16", note: "Inscription congrès national médecine interne." },
+
+      // Approved — Cameroon A2P
+      { code: "MCACAMR8", actI: 1, stType: "Doctor", amount: 195000, status: "approved", date: "2026-12-14" },
+      { code: "MCACAMR9", actI: 3, stType: "Doctor", amount: 55000, status: "approved", date: "2026-12-13" },
+      { code: "MCACAMR14", actI: 0, stType: "Doctor", amount: 160000, status: "approved", date: "2026-12-12" },
+      { code: "MCACAMR15", actI: 7, stType: "Pharmacist", amount: 120000, status: "approved", date: "2026-12-11" },
+      { code: "NCAMA2P15", actI: 8, stType: "Pharmacist", amount: 75000, status: "approved", date: "2026-12-10" },
+      { code: "NCAMA2P10", actI: 2, stType: "Doctor", amount: 175000, status: "approved", date: "2026-12-09" },
+      { code: "NCAMA2P02", actI: 4, stType: "Doctor", amount: 135000, status: "approved", date: "2026-12-08" },
+      { code: "NCAMA2P03", actI: 9, stType: "Doctor", amount: 60000, status: "approved", date: "2026-12-07" },
+      { code: "NCAMA2P04", actI: 10, otherText: "Journée Portes Ouvertes Pharmacie", stType: "Pharmacist", amount: 110000, status: "approved", date: "2026-12-06" },
+      { code: "NCAMA2P21", actI: 0, stType: "Doctor", amount: 155000, status: "approved", date: "2026-12-05" },
+      { code: "NCAMA2P19", actI: 6, stType: "Other Key Stakeholder", amount: 240000, status: "approved", date: "2026-12-04" },
+      { code: "NCAMA2P17", actI: 5, stType: "Doctor", amount: 230000, status: "approved", date: "2026-12-03" },
+      { code: "NCAMA2P18", actI: 3, stType: "Pharmacist", amount: 48000, status: "approved", date: "2026-12-02" },
+      { code: "NCAMA2P20", actI: 7, stType: "Doctor", amount: 130000, status: "approved", date: "2026-12-01" },
+      { code: "MCCAMR250", actI: 1, stType: "Doctor", amount: 185000, status: "approved", date: "2026-11-29" },
+      { code: "MCCAMR300", actI: 9, stType: "Pharmacist", amount: 70000, status: "approved", date: "2026-11-28" },
+
+      // Approved — Sample Countries 2, 3, 4
+      { code: "C2A-MR01", actI: 0, stType: "Doctor", amount: 190000, status: "approved", date: "2026-12-10" },
+      { code: "C2B-MR02", actI: 2, stType: "Doctor", amount: 210000, status: "approved", date: "2026-12-08" },
+      { code: "C3A-MR01", actI: 6, stType: "Other Key Stakeholder", amount: 260000, status: "approved", date: "2026-12-06" },
+      { code: "C3B-MR03", actI: 1, stType: "Doctor", amount: 175000, status: "approved", date: "2026-12-04" },
+      { code: "C4A-MR01", actI: 5, stType: "Doctor", amount: 280000, status: "approved", date: "2026-12-02" },
+
+      // Rejected items (auto-refunded back to rep available balance)
+      { code: "NCAMA2P08", actI: 4, stType: "Doctor", amount: 125000, status: "rejected", date: "2026-12-05", reason: "Photo de la facture floue — merci de renvoyer un justificatif lisible." },
+      { code: "NCAMA2P22", actI: 8, stType: "Pharmacist", amount: 90000, status: "rejected", date: "2026-12-03", reason: "Photo de l'activité manquante / participants non visibles." }
+    ];
+
+    seedSpecs.forEach((sp, i) => {
+      const rep = reps.find(r => r.code === sp.code);
+      if (!rep) return;
+      const actType = DEFAULT_ACTIVITIES[sp.actI];
+      const actLabel = sp.otherText ? `Other: ${sp.otherText}` : actType;
+      const stakeholder = stakeholders[i % stakeholders.length];
+      const pal = palettes[i % palettes.length];
+      const ref = `FACT-${2026}-${String(201 + i)}`;
+      const c = countries.find(x => x.id === rep.countryId);
+
+      // Ensure rep has enough funds received
+      const curDist = distributions.filter(d => d.repId === rep.id).reduce((s, d) => s + d.amount, 0);
+      if (sp.amount > curDist * 0.85) {
+        const extra = Math.ceil((sp.amount * 1.4 - curDist) / 10000) * 10000;
+        const mgrAlloc = allocations.find(a => a.managerId === rep.managerId);
+        if (mgrAlloc) mgrAlloc.amount += extra;
+        distributions.push({
+          id: `DS-${String(distSeq++).padStart(3, "0")}`,
+          date: "2026-11-20",
+          countryId: rep.countryId, teamId: rep.teamId, managerId: rep.managerId, repId: rep.id,
+          amount: extra, note: "Supplemental activity top-up"
+        });
+        repReports.push({
+          id: `FR-${String(repRptSeq++).padStart(3, "0")}`,
+          date: "2026-11-21",
+          countryId: rep.countryId, teamId: rep.teamId, managerId: rep.managerId, repId: rep.id,
+          amount: extra, reference: `TXN-SUP-${i}`, note: "Confirmed top-up received"
+        });
+      }
+
+      activities.push({
+        id: `ACT-${1001 + i}`,
+        date: sp.date,
+        countryId: rep.countryId, teamId: rep.teamId, managerId: rep.managerId, repId: rep.id,
+        activityType: actType, otherText: sp.otherText || "",
+        stakeholderType: sp.stType, stakeholderName: stakeholder,
+        amount: sp.amount,
+        notes: sp.note || `Exécution CRM (${actLabel}) — ${stakeholder} (${rep.hq}).`,
+        billPhoto: makeBillSvg(actLabel, sp.amount, c.currency, sp.date, ref),
+        activityPhoto: makeEventSvg(actLabel, stakeholder, sp.date, pal[0], pal[1]),
+        status: sp.status,
+        rejectReason: sp.reason || "",
+        reviewedBy: sp.status === "pending" ? "" : managers.find(m => m.id === rep.managerId)?.name || "",
+        reviewedAt: sp.status === "pending" ? "" : sp.date
+      });
+    });
+
+    return {
+      countries, teams, managers, reps,
+      activityTypes: [...DEFAULT_ACTIVITIES],
+      allocations, distributions, repReports, activities
+    };
+  }
+
+  // Load or seed state
+  let state = loadState();
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.countries) && Array.isArray(parsed.reps)) return parsed;
+      }
+    } catch (e) { /* ignore */ }
+    const seed = buildSeedState();
+    saveState(seed);
+    return seed;
+  }
+  function saveState(s = state) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch (e) {
+      toast("Storage full — photos kept for current session only.", "warn");
+    }
+  }
+
+  // UI Navigation & Filters State
+  const ui = {
+    view: "dashboard",
+    role: "admin", // admin | manager | rep
+    actorId: null,
+    chartLevel: "country", // country | team | manager | rep
+    drillCountry: "all",
+    drillTeam: "all",
+    drillManager: "all",
+    drillActivity: "all",
+    approvalTab: "pending",
+    expandedManager: null,
+    fundTab: "all",
+    searchRep: ""
+  };
+
+  // Helper lookups & finance math
+  const getCountry = id => state.countries.find(c => c.id === id);
+  const getTeam = id => state.teams.find(t => t.id === id);
+  const getManager = id => state.managers.find(m => m.id === id);
+  const getRep = id => state.reps.find(r => r.id === id);
+
+  function fmtMoney(amount, countryId) {
+    const c = countryId && countryId !== "all" ? getCountry(countryId) : state.countries[0];
+    const cur = c?.currency || "EUR";
+    const sym = cur === "EUR" ? "€" : cur === "USD" ? "$" : cur === "XAF" ? "XAF " : `${cur} `;
+    const val = Number(amount || 0);
+    return `${sym}${val.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  }
+
+  function repStats(repId) {
+    const distributed = state.distributions.filter(d => d.repId === repId).reduce((s, d) => s + d.amount, 0);
+    const reported = state.repReports.filter(r => r.repId === repId).reduce((s, r) => s + r.amount, 0);
+    const acts = state.activities.filter(a => a.repId === repId);
+    const approved = acts.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
+    const pending = acts.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
+    const rejected = acts.filter(a => a.status === "rejected").reduce((s, a) => s + a.amount, 0);
+    const received = Math.max(distributed, reported);
+    const available = received - approved - pending;
+    return { distributed, reported, received, approved, pending, rejected, available, count: acts.length };
+  }
+
+  function managerStats(mgrId) {
+    const given = state.allocations.filter(a => a.managerId === mgrId).reduce((s, a) => s + a.amount, 0);
+    const distributed = state.distributions.filter(d => d.managerId === mgrId).reduce((s, d) => s + d.amount, 0);
+    const myReps = state.reps.filter(r => r.managerId === mgrId);
+    let repReceived = 0, approved = 0, pending = 0, repAvail = 0;
+    myReps.forEach(r => {
+      const rs = repStats(r.id);
+      repReceived += rs.received;
+      approved += rs.approved;
+      pending += rs.pending;
+      repAvail += rs.available;
+    });
+    const undistributed = given - distributed;
+    const totalFinalBalance = undistributed + repAvail;
+    return { given, distributed, undistributed, repReceived, approved, pending, repAvail, totalFinalBalance, repCount: myReps.length };
+  }
+
+  function filteredScope() {
+    let reps = state.reps.slice();
+    let managers = state.managers.slice();
+    let teams = state.teams.slice();
+    let activities = state.activities.slice();
+
+    if (ui.role === "manager" && ui.actorId) {
+      const m = getManager(ui.actorId);
+      if (m) {
+        teams = teams.filter(t => t.id === m.teamId);
+        managers = managers.filter(x => x.id === m.id);
+        reps = reps.filter(r => r.managerId === m.id);
+        activities = activities.filter(a => a.managerId === m.id);
+      }
+    } else if (ui.role === "rep" && ui.actorId) {
+      const r = getRep(ui.actorId);
+      if (r) {
+        teams = teams.filter(t => t.id === r.teamId);
+        managers = managers.filter(x => x.id === r.managerId);
+        reps = reps.filter(x => x.id === r.id);
+        activities = activities.filter(a => a.repId === r.id);
+      }
+    }
+
+    if (ui.drillCountry !== "all") {
+      teams = teams.filter(t => t.countryId === ui.drillCountry);
+      managers = managers.filter(m => m.countryId === ui.drillCountry);
+      reps = reps.filter(r => r.countryId === ui.drillCountry);
+      activities = activities.filter(a => a.countryId === ui.drillCountry);
+    }
+    if (ui.drillTeam !== "all") {
+      teams = teams.filter(t => t.id === ui.drillTeam);
+      managers = managers.filter(m => m.teamId === ui.drillTeam);
+      reps = reps.filter(r => r.teamId === ui.drillTeam);
+      activities = activities.filter(a => a.teamId === ui.drillTeam);
+    }
+    if (ui.drillManager !== "all") {
+      managers = managers.filter(m => m.id === ui.drillManager);
+      reps = reps.filter(r => r.managerId === ui.drillManager);
+      activities = activities.filter(a => a.managerId === ui.drillManager);
+    }
+    if (ui.drillActivity !== "all") {
+      activities = activities.filter(a => a.activityType === ui.drillActivity);
+    }
+
+    const repIds = new Set(reps.map(r => r.id));
+    const mgrIds = new Set(managers.map(m => m.id));
+    const given = state.allocations.filter(a => mgrIds.has(a.managerId)).reduce((s, a) => s + a.amount, 0);
+    const distributed = state.distributions.filter(d => repIds.has(d.repId)).reduce((s, d) => s + d.amount, 0);
+    const approved = activities.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
+    const pending = activities.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
+    const undistributed = given - distributed;
+    const allRepApproved = state.activities.filter(a => repIds.has(a.repId) && a.status === "approved").reduce((s, a) => s + a.amount, 0);
+    const allRepPending = state.activities.filter(a => repIds.has(a.repId) && a.status === "pending").reduce((s, a) => s + a.amount, 0);
+    const finalBalance = given - allRepApproved - allRepPending;
+
+    return { teams, managers, reps, activities, given, distributed, undistributed, approved, pending, finalBalance };
+  }
+
+  function updateGlobalChrome() {
+    const pendingCount = state.activities.filter(a => {
+      if (a.status !== "pending") return false;
+      if (ui.role === "manager" && ui.actorId) return a.managerId === ui.actorId;
+      if (ui.role === "rep" && ui.actorId) return a.repId === ui.actorId;
+      return true;
+    }).length;
+    const badge = document.getElementById("pendingBadge");
+    badge.textContent = pendingCount;
+    badge.style.display = pendingCount > 0 ? "inline-block" : "none";
+
+    document.getElementById("sidebarMeta").textContent =
+      `${state.countries.length} Countries · ${state.teams.length} Teams · ${state.reps.length} Reps`;
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.view === ui.view);
+    });
+    document.querySelectorAll(".role-pill").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.role === ui.role);
+    });
+
+    const sel = document.getElementById("actorSelect");
+    if (ui.role === "admin") {
+      sel.style.display = "none";
+    } else if (ui.role === "manager") {
+      sel.style.display = "inline-block";
+      if (!ui.actorId || !getManager(ui.actorId)) ui.actorId = state.managers[0]?.id;
+      sel.innerHTML = state.managers.map(m => {
+        const c = getCountry(m.countryId);
+        const t = getTeam(m.teamId);
+        return `<option value="${m.id}" ${m.id === ui.actorId ? "selected" : ""}>${escHtml(m.name)} (${escHtml(c?.name)} · ${escHtml(t?.name)})</option>`;
+      }).join("");
+    } else {
+      sel.style.display = "inline-block";
+      if (!ui.actorId || !getRep(ui.actorId)) ui.actorId = state.reps[0]?.id;
+      sel.innerHTML = state.reps.map(r => {
+        const t = getTeam(r.teamId);
+        return `<option value="${r.id}" ${r.id === ui.actorId ? "selected" : ""}>${escHtml(r.code)} — ${escHtml(r.name)} (${escHtml(t?.name)})</option>`;
+      }).join("");
+    }
+
+    const titles = {
+      dashboard: ["Dashboard & Distribution Charts", "Multi-country CRM expense hierarchy: Country → Team → Manager → Medical Rep"],
+      reports: ["Manager-Wise Expense Reports", "Complete allocation, rep distribution, and live final balances with CSV export"],
+      approvals: ["Manager Final Validation", "Review submitted CRM activities, verify bill & event photos, approve or reject"],
+      funds: ["Funds Received & Distribution", "Track company-to-manager allocations, manager-to-rep advances, and rep receipts"],
+      submit: ["Submit CRM Activity", "Auto-deducts from Funds Received · Mandatory bill photo & activity proof required"],
+      settings: ["Countries, Teams & Activity List", "Customize your 4 countries, scale up to 10+ teams per country, and edit CRM activities"]
+    };
+    const [t, s] = titles[ui.view] || titles.dashboard;
+    document.getElementById("pageTitle").textContent = t;
+    document.getElementById("pageSub").textContent = s;
+  }
+
+  // Toast helper
+  function toast(msg, type = "ok") {
+    const wrap = document.getElementById("toastWrap");
+    const el = document.createElement("div");
+    el.className = `toast ${type === "error" ? "error" : type === "warn" ? "warn" : ""}`;
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  // Modal helper
+  function openModal(title, bodyHtml, footHtml = "") {
+    document.getElementById("modalTitle").textContent = title;
+    document.getElementById("modalBody").innerHTML = bodyHtml;
+    document.getElementById("modalFoot").innerHTML = footHtml;
+    document.getElementById("modalBackdrop").classList.add("open");
+  }
+  function closeModal() {
+    document.getElementById("modalBackdrop").classList.remove("open");
+  }
+
+  function openLightbox(src, title) {
+    openModal(
+      title,
+      `<img class="lightbox-img" src="${src}" alt="${escHtml(title)}" />`,
+      `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Close</button>`
+    );
+  }
+
+  // Rep Ledger Drawer
+  function openRepDrawer(repId) {
+    const rep = getRep(repId);
+    if (!rep) return;
+    const c = getCountry(rep.countryId);
+    const t = getTeam(rep.teamId);
+    const m = getManager(rep.managerId);
+    const rs = repStats(rep.id);
+    const acts = state.activities.filter(a => a.repId === rep.id).sort((a, b) => b.date.localeCompare(a.date));
+    const funds = state.distributions.filter(d => d.repId === rep.id).sort((a, b) => b.date.localeCompare(a.date));
+    const repsLogs = state.repReports.filter(d => d.repId === rep.id).sort((a, b) => b.date.localeCompare(a.date));
+
+    document.getElementById("drawerTitle").textContent = `${rep.name} (${rep.code})`;
+    document.getElementById("drawerSub").textContent = `${c?.name} · ${t?.name}${rep.hq ? ` · HQ: ${rep.hq}` : ""}${rep.status ? ` · ${rep.status}` : ""} · Manager: ${m?.name}`;
+    document.getElementById("drawerBody").innerHTML = `
+      <div class="balance-strip" style="grid-template-columns:repeat(2,1fr); margin-bottom:16px;">
+        <div class="bal-item"><span>Funds Received</span><strong class="num">${fmtMoney(rs.received, rep.countryId)}</strong></div>
+        <div class="bal-item"><span>Available Balance</span><strong class="num">${fmtMoney(rs.available, rep.countryId)}</strong></div>
+        <div class="bal-item"><span>Approved Spend</span><strong class="num">${fmtMoney(rs.approved, rep.countryId)}</strong></div>
+        <div class="bal-item"><span>Pending Validation</span><strong class="num">${fmtMoney(rs.pending, rep.countryId)}</strong></div>
+      </div>
+
+      <div class="flex-between mb-16">
+        <strong class="small muted">FUND RECEIPTS &amp; ADVANCES (${funds.length})</strong>
+        <button class="btn btn-primary btn-sm" id="drawerSubmitActBtn">+ Submit Activity for Rep</button>
+      </div>
+      <div class="table-wrap card mb-16">
+        <table>
+          <thead><tr><th>Date</th><th>Source</th><th>Reference</th><th class="text-right">Amount</th></tr></thead>
+          <tbody>
+            ${funds.map(d => `<tr><td class="num">${d.date}</td><td>Manager Advance</td><td>${escHtml(d.id)} · ${escHtml(d.note)}</td><td class="text-right num fw-700" style="color:var(--emerald)">+${fmtMoney(d.amount, rep.countryId)}</td></tr>`).join("")}
+            ${repsLogs.map(r => `<tr><td class="num">${r.date}</td><td><span class="badge badge-teal">Rep Reported</span></td><td>${escHtml(r.reference)}</td><td class="text-right num fw-600">${fmtMoney(r.amount, rep.countryId)}</td></tr>`).join("")}
+            ${!funds.length && !repsLogs.length ? `<tr><td colspan="4" class="empty-state">No funds recorded yet.</td></tr>` : ""}
+          </tbody>
+        </table>
+      </div>
+
+      <strong class="small muted" style="display:block; margin-bottom:8px;">CRM ACTIVITIES (${acts.length})</strong>
+      ${acts.length ? acts.map(a => `
+        <div class="card" style="margin-bottom:10px; padding:12px;">
+          <div class="flex-between">
+            <div>
+              <strong>${escHtml(a.activityType)}${a.otherText ? " " + escHtml(a.otherText) : ""}</strong>
+              <div class="small muted">${a.date} · ${escHtml(a.stakeholderName)}</div>
+            </div>
+            <div style="text-align:right">
+              <div class="fw-700 num">-${fmtMoney(a.amount, rep.countryId)}</div>
+              <span class="badge badge-${a.status}">${a.status.toUpperCase()}</span>
+            </div>
+          </div>
+          ${a.rejectReason ? `<div class="notice danger" style="margin:8px 0 0; padding:6px 10px;">Rejected: ${escHtml(a.rejectReason)}</div>` : ""}
+          <div class="photo-pair" style="margin-top:9px;">
+            <div class="photo-tile" data-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill Photo — ${escHtml(a.id)}">
+              <img src="${a.billPhoto}" alt="Bill photo" style="height:82px;"/><div class="photo-caption">BILL / RECEIPT</div>
+            </div>
+            <div class="photo-tile" data-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(a.id)}">
+              <img src="${a.activityPhoto}" alt="Activity photo" style="height:82px;"/><div class="photo-caption">ACTIVITY PHOTO</div>
+            </div>
+          </div>
+        </div>
+      `).join("") : `<div class="card empty-state">No CRM activities submitted yet.</div>`}
+    `;
+    document.getElementById("drawerBackdrop").classList.add("open");
+    document.getElementById("drawerSubmitActBtn").onclick = () => {
+      document.getElementById("drawerBackdrop").classList.remove("open");
+      ui.role = "rep";
+      ui.actorId = rep.id;
+      ui.view = "submit";
+      render();
+    };
+    document.getElementById("drawerBody").querySelectorAll("[data-lightbox]").forEach(el => {
+      el.onclick = () => openLightbox(el.dataset.lightbox, el.dataset.lbtitle);
+    });
+  }
+
+  // Filter Bar builder (reusable across views)
+  function renderFilterBar(showActivity = true) {
+    const availTeams = ui.drillCountry === "all" ? state.teams : state.teams.filter(t => t.countryId === ui.drillCountry);
+    const availMgrs = state.managers.filter(m =>
+      (ui.drillCountry === "all" || m.countryId === ui.drillCountry) &&
+      (ui.drillTeam === "all" || m.teamId === ui.drillTeam)
+    );
+    return `
+      <div class="filter-bar">
+        <div class="filter-group">
+          <label>Country (4)</label>
+          <select id="fCountry" ${ui.role !== "admin" ? "disabled" : ""}>
+            <option value="all">All Countries (${state.countries.length})</option>
+            ${state.countries.map(c => `<option value="${c.id}" ${ui.drillCountry === c.id ? "selected" : ""}>${escHtml(c.name)} (${c.currency})</option>`).join("")}
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Team (${availTeams.length})</label>
+          <select id="fTeam" ${ui.role !== "admin" ? "disabled" : ""}>
+            <option value="all">All Teams</option>
+            ${availTeams.map(t => `<option value="${t.id}" ${ui.drillTeam === t.id ? "selected" : ""}>${escHtml(t.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Manager</label>
+          <select id="fManager" ${ui.role !== "admin" ? "disabled" : ""}>
+            <option value="all">All Managers</option>
+            ${availMgrs.map(m => `<option value="${m.id}" ${ui.drillManager === m.id ? "selected" : ""}>${escHtml(m.name)}</option>`).join("")}
+          </select>
+        </div>
+        ${showActivity ? `
+        <div class="filter-group" style="min-width:190px;">
+          <label>Activity Type</label>
+          <select id="fActivity">
+            <option value="all">All Activities</option>
+            ${state.activityTypes.map(a => `<option value="${escHtml(a)}" ${ui.drillActivity === a ? "selected" : ""}>${escHtml(a)}</option>`).join("")}
+          </select>
+        </div>` : ""}
+        <div class="filter-spacer"></div>
+        <button class="btn btn-secondary btn-sm" id="btnResetFilters">Reset Filters</button>
+      </div>
+    `;
+  }
+
+  function bindFilterBar() {
+    const fc = document.getElementById("fCountry");
+    const ft = document.getElementById("fTeam");
+    const fm = document.getElementById("fManager");
+    const fa = document.getElementById("fActivity");
+    if (fc) fc.onchange = () => { ui.drillCountry = fc.value; ui.drillTeam = "all"; ui.drillManager = "all"; render(); };
+    if (ft) ft.onchange = () => { ui.drillTeam = ft.value; ui.drillManager = "all"; render(); };
+    if (fm) fm.onchange = () => { ui.drillManager = fm.value; render(); };
+    if (fa) fa.onchange = () => { ui.drillActivity = fa.value; render(); };
+    const rst = document.getElementById("btnResetFilters");
+    if (rst) rst.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillActivity = "all"; render(); };
+  }
+
+  // Grouped SVG Distribution Chart
+  function buildDistributionChartSvg(items, countryId) {
+    if (!items.length) return `<div class="empty-state">No data for current filter.</div>`;
+    const maxItems = items.slice(0, 14);
+    const maxVal = Math.max(100, ...maxItems.map(i => Math.max(i.given, i.distributed, i.spent + i.pending, i.balance)));
+    const W = 760, H = 268;
+    const padL = 58, padR = 18, padT = 18, padB = 56;
+    const chartW = W - padL - padR;
+    const chartH = H - padT - padB;
+    const groupW = chartW / maxItems.length;
+    const barW = Math.max(5, Math.min(18, (groupW - 12) / 3));
+
+    const y = v => padT + chartH - (Math.max(0, v) / maxVal) * chartH;
+    const gridLines = [0, 0.25, 0.5, 0.75, 1].map(p => {
+      const val = Math.round(maxVal * p);
+      const yy = y(val);
+      return `<line x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}" stroke="#e2e8f0" stroke-width="1"/>
+              <text x="${padL - 8}" y="${yy + 4}" font-size="10.5" fill="#64748b" text-anchor="end">${val >= 1000000 ? (val / 1000000).toFixed(1) + "M" : val >= 1000 ? Math.round(val / 1000) + "k" : val}</text>`;
+    }).join("");
+
+    const bars = maxItems.map((it, idx) => {
+      const cx = padL + idx * groupW + groupW / 2;
+      const startX = cx - barW * 1.5 - 2;
+      const tip = escHtml(JSON.stringify({
+        label: it.label, sub: it.sub || "",
+        given: fmtMoney(it.given, it.countryId || countryId),
+        distributed: fmtMoney(it.distributed, it.countryId || countryId),
+        spent: fmtMoney(it.spent, it.countryId || countryId),
+        pending: fmtMoney(it.pending, it.countryId || countryId),
+        balance: fmtMoney(it.balance, it.countryId || countryId)
+      }));
+      const lbl = it.shortLabel.replace(" (Sample)", "").slice(0, 14);
+      return `<g class="chart-group" data-tip="${tip}" style="cursor:pointer;">
+        <rect x="${startX}" y="${y(it.given)}" width="${barW}" height="${Math.max(2, padT + chartH - y(it.given))}" rx="3" fill="#1e40af"/>
+        <rect x="${startX + barW + 2}" y="${y(it.distributed)}" width="${barW}" height="${Math.max(2, padT + chartH - y(it.distributed))}" rx="3" fill="#0f766e"/>
+        <rect x="${startX + (barW + 2) * 2}" y="${y(it.balance)}" width="${barW}" height="${Math.max(2, padT + chartH - y(it.balance))}" rx="3" fill="#10b981"/>
+        <text x="${cx}" y="${H - padB + 16}" font-size="10.5" fill="#334155" font-weight="600" text-anchor="middle" transform="rotate(-18 ${cx} ${H - padB + 16})">${escXml(lbl)}</text>
+      </g>`;
+    }).join("");
+
+    return `<svg class="svg-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      ${gridLines}
+      <line x1="${padL}" y1="${padT + chartH}" x2="${W - padR}" y2="${padT + chartH}" stroke="#94a3b8" stroke-width="1"/>
+      ${bars}
+    </svg>
+    <div class="chart-legend">
+      <div class="legend-item"><span class="legend-swatch" style="background:#1e40af"></span>Fund Given</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#0f766e"></span>Distributed to Reps</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:#10b981"></span>Final Balance (Remaining)</div>
+      ${items.length > 14 ? `<span class="small muted">(Showing top 14 of ${items.length} — filter to drill in)</span>` : ""}
+    </div>`;
+  }
+
+  function bindChartTooltips() {
+    const tipEl = document.getElementById("chartTooltip");
+    document.querySelectorAll(".chart-group").forEach(g => {
+      g.onmousemove = e => {
+        const d = JSON.parse(g.dataset.tip);
+        tipEl.innerHTML = `
+          <div style="font-weight:700; margin-bottom:4px;">${escHtml(d.label)}</div>
+          ${d.sub ? `<div style="color:#94a3b8; font-size:11px; margin-bottom:5px;">${escHtml(d.sub)}</div>` : ""}
+          <div>Fund Given: <strong>${d.given}</strong></div>
+          <div>Distributed: <strong>${d.distributed}</strong></div>
+          <div>Approved Spend: <strong>${d.spent}</strong></div>
+          <div>Pending Approval: <strong>${d.pending}</strong></div>
+          <div style="border-top:1px solid #334155; margin-top:4px; padding-top:4px; color:#34d399;">Final Balance: <strong>${d.balance}</strong></div>
+        `;
+        tipEl.style.display = "block";
+        tipEl.style.left = Math.min(window.innerWidth - 270, e.clientX + 14) + "px";
+        tipEl.style.top = Math.min(window.innerHeight - 150, e.clientY + 12) + "px";
+      };
+      g.onmouseleave = () => { tipEl.style.display = "none"; };
+    });
+  }
+
+  // ==================== VIEW: DASHBOARD ====================
+  function renderDashboard(el) {
+    const sc = filteredScope();
+    const pendingCount = sc.activities.filter(a => a.status === "pending").length;
+    const approvedCount = sc.activities.filter(a => a.status === "approved").length;
+
+    // Build chart items based on chartLevel
+    let chartItems = [];
+    if (ui.chartLevel === "country") {
+      chartItems = state.countries.filter(c => ui.drillCountry === "all" || c.id === ui.drillCountry).map(c => {
+        const cMgrs = sc.managers.filter(m => m.countryId === c.id);
+        let given = 0, distributed = 0, spent = 0, pending = 0, balance = 0;
+        cMgrs.forEach(m => {
+          const ms = managerStats(m.id);
+          given += ms.given; distributed += ms.distributed; spent += ms.approved; pending += ms.pending; balance += ms.totalFinalBalance;
+        });
+        return { label: c.name, shortLabel: c.name, sub: `${cMgrs.length} teams`, countryId: c.id, given, distributed, spent, pending, balance };
+      });
+    } else if (ui.chartLevel === "team") {
+      chartItems = sc.teams.map(t => {
+        const ms = managerStats(t.managerId);
+        const c = getCountry(t.countryId);
+        return { label: t.name, shortLabel: t.name, sub: `${c?.name} · ${ms.repCount} reps`, countryId: t.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
+      });
+    } else if (ui.chartLevel === "manager") {
+      chartItems = sc.managers.map(m => {
+        const ms = managerStats(m.id);
+        const t = getTeam(m.teamId);
+        return { label: m.name, shortLabel: m.name.split(" ")[0], sub: `${t?.name}`, countryId: m.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
+      });
+    } else {
+      chartItems = sc.reps.map(r => {
+        const rs = repStats(r.id);
+        return { label: `${r.code} ${r.name}`, shortLabel: r.code, sub: getTeam(r.teamId)?.name, countryId: r.countryId, given: rs.received, distributed: rs.received, spent: rs.approved, pending: rs.pending, balance: rs.available };
+      }).sort((a, b) => (b.spent + b.pending) - (a.spent + a.pending));
+    }
+
+    // Activity breakdown
+    const actMap = {};
+    sc.activities.filter(a => a.status !== "rejected").forEach(a => {
+      if (!actMap[a.activityType]) actMap[a.activityType] = { total: 0, count: 0 };
+      actMap[a.activityType].total += a.amount;
+      actMap[a.activityType].count += 1;
+    });
+    const actRows = Object.entries(actMap).sort((a, b) => b[1].total - a[1].total);
+    const maxActTotal = Math.max(1, ...actRows.map(x => x[1].total));
+
+    // Drill-down table rows
+    let drillTitle = "Country-Wise Breakdown";
+    let drillHead = "<tr><th>Country</th><th class='text-center'>Teams</th><th class='text-center'>Reps</th><th class='text-right'>Fund Given</th><th class='text-right'>Distributed</th><th class='text-right'>Approved Spend</th><th class='text-right'>Pending</th><th class='text-right'>Final Balance</th><th>Utilization</th></tr>";
+    let drillBody = "";
+
+    if (ui.drillCountry === "all" && ui.role === "admin") {
+      drillBody = state.countries.map(c => {
+        const cTeams = state.teams.filter(t => t.countryId === c.id);
+        const cMgrs = state.managers.filter(m => m.countryId === c.id);
+        let given = 0, dist = 0, appr = 0, pend = 0, bal = 0, rc = 0;
+        cMgrs.forEach(m => {
+          const ms = managerStats(m.id);
+          given += ms.given; dist += ms.distributed; appr += ms.approved; pend += ms.pending; bal += ms.totalFinalBalance; rc += ms.repCount;
+        });
+        const pctS = given ? (appr / given) * 100 : 0;
+        const pctP = given ? (pend / given) * 100 : 0;
+        return `<tr class="clickable" data-drill-c="${c.id}">
+          <td><strong>${escHtml(c.name)}</strong> <span class="badge badge-slate">${c.currency}</span></td>
+          <td class="text-center num">${cTeams.length}</td>
+          <td class="text-center num">${rc}</td>
+          <td class="text-right num fw-600">${fmtMoney(given, c.id)}</td>
+          <td class="text-right num">${fmtMoney(dist, c.id)}</td>
+          <td class="text-right num" style="color:var(--primary)">${fmtMoney(appr, c.id)}</td>
+          <td class="text-right num" style="color:var(--amber)">${fmtMoney(pend, c.id)}</td>
+          <td class="text-right num fw-700" style="color:var(--emerald)">${fmtMoney(bal, c.id)}</td>
+          <td><div class="dist-bar" title="${Math.round(pctS)}% spent · ${Math.round(pctP)}% pending"><span class="bar-spent" style="width:${pctS}%"></span><span class="bar-pending" style="width:${pctP}%"></span></div></td>
+        </tr>`;
+      }).join("");
+    } else if (ui.drillTeam === "all" && ui.role === "admin") {
+      drillTitle = "Team-Wise & Manager-Wise Breakdown";
+      drillHead = "<tr><th>Team</th><th>Manager</th><th class='text-center'>Reps</th><th class='text-right'>Fund Given</th><th class='text-right'>Distributed</th><th class='text-right'>Undistributed</th><th class='text-right'>Approved</th><th class='text-right'>Pending</th><th class='text-right'>Final Balance</th></tr>";
+      drillBody = sc.teams.map(t => {
+        const m = getManager(t.managerId);
+        const ms = managerStats(t.managerId);
+        return `<tr class="clickable" data-drill-t="${t.id}">
+          <td><strong>${escHtml(t.name)}</strong><div class="small muted">${escHtml(getCountry(t.countryId)?.name)}</div></td>
+          <td>${escHtml(m?.name)}</td>
+          <td class="text-center num">${ms.repCount}</td>
+          <td class="text-right num fw-600">${fmtMoney(ms.given, t.countryId)}</td>
+          <td class="text-right num">${fmtMoney(ms.distributed, t.countryId)}</td>
+          <td class="text-right num muted">${fmtMoney(ms.undistributed, t.countryId)}</td>
+          <td class="text-right num" style="color:var(--primary)">${fmtMoney(ms.approved, t.countryId)}</td>
+          <td class="text-right num" style="color:var(--amber)">${fmtMoney(ms.pending, t.countryId)}</td>
+          <td class="text-right num fw-700" style="color:var(--emerald)">${fmtMoney(ms.totalFinalBalance, t.countryId)}</td>
+        </tr>`;
+      }).join("");
+    } else {
+      drillTitle = "Medical Rep-Wise Balances (Click a Rep for Full Ledger & Photos)";
+      drillHead = "<tr><th>Code</th><th>Medical Rep</th><th>Team</th><th class='text-right'>Funds Received</th><th class='text-right'>Approved Spend</th><th class='text-right'>Pending</th><th class='text-right'>Available Balance</th><th class='text-center'>Activities</th></tr>";
+      drillBody = sc.reps.map(r => {
+        const rs = repStats(r.id);
+        return `<tr class="clickable" data-open-rep="${r.id}">
+          <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
+          <td><strong>${escHtml(r.name)}</strong>${r.status && r.status !== "Active" ? ` <span class="badge badge-pending">${escHtml(r.status)}</span>` : ""}${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}</td>
+          <td>${escHtml(getTeam(r.teamId)?.name)}</td>
+          <td class="text-right num fw-600">${fmtMoney(rs.received, r.countryId)}</td>
+          <td class="text-right num" style="color:var(--primary)">${fmtMoney(rs.approved, r.countryId)}</td>
+          <td class="text-right num" style="color:var(--amber)">${fmtMoney(rs.pending, r.countryId)}</td>
+          <td class="text-right num fw-700" style="color:${rs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(rs.available, r.countryId)}</td>
+          <td class="text-center num">${rs.count}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    el.innerHTML = `
+      ${renderFilterBar(true)}
+
+      <div class="kpi-grid">
+        <div class="kpi blue">
+          <div class="kpi-label">Total Fund Given</div>
+          <div class="kpi-val num">${fmtMoney(sc.given, ui.drillCountry)}</div>
+          <div class="kpi-meta">${sc.managers.length} managers · ${state.countries.length} countries</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Distributed to Reps</div>
+          <div class="kpi-val num">${fmtMoney(sc.distributed, ui.drillCountry)}</div>
+          <div class="kpi-meta">${sc.given ? Math.round((sc.distributed / sc.given) * 100) : 0}% allocated across ${sc.reps.length} reps</div>
+        </div>
+        <div class="kpi violet">
+          <div class="kpi-label">Approved CRM Spend</div>
+          <div class="kpi-val num">${fmtMoney(sc.approved, ui.drillCountry)}</div>
+          <div class="kpi-meta">${approvedCount} validated activities</div>
+        </div>
+        <div class="kpi amber">
+          <div class="kpi-label">Pending Validation</div>
+          <div class="kpi-val num">${fmtMoney(sc.pending, ui.drillCountry)}</div>
+          <div class="kpi-meta">${pendingCount} awaiting manager approval</div>
+        </div>
+        <div class="kpi emerald">
+          <div class="kpi-label">Final Balance</div>
+          <div class="kpi-val num">${fmtMoney(sc.finalBalance, ui.drillCountry)}</div>
+          <div class="kpi-meta">Undistributed: ${fmtMoney(sc.undistributed, ui.drillCountry)}</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Fund Distribution Chart</h2>
+              <div class="card-sub">Switch view level: Country, Team, Manager, or Medical Rep</div>
+            </div>
+            <div class="tabs">
+              <button class="tab-btn ${ui.chartLevel === "country" ? "active" : ""}" data-chart-lvl="country">Country</button>
+              <button class="tab-btn ${ui.chartLevel === "team" ? "active" : ""}" data-chart-lvl="team">Team</button>
+              <button class="tab-btn ${ui.chartLevel === "manager" ? "active" : ""}" data-chart-lvl="manager">Manager</button>
+              <button class="tab-btn ${ui.chartLevel === "rep" ? "active" : ""}" data-chart-lvl="rep">Rep</button>
+            </div>
+          </div>
+          <div class="card-body">
+            ${buildDistributionChartSvg(chartItems, ui.drillCountry)}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Spend by CRM Activity</h2>
+              <div class="card-sub">Approved &amp; pending activity totals</div>
+            </div>
+            <span class="badge badge-teal">${sc.activities.filter(a => a.status !== "rejected").length} activities</span>
+          </div>
+          <div class="card-body" style="max-height:310px; overflow-y:auto;">
+            ${actRows.length ? actRows.map(([name, info]) => `
+              <div class="act-bar-row">
+                <div class="act-bar-top">
+                  <span class="act-bar-name" title="${escHtml(name)}">${escHtml(name)}</span>
+                  <span class="act-bar-val num">${fmtMoney(info.total, ui.drillCountry)} (${info.count})</span>
+                </div>
+                <div class="act-track"><div class="act-fill" style="width:${(info.total / maxActTotal) * 100}%"></div></div>
+              </div>
+            `).join("") : `<div class="empty-state">No activities in current filter.</div>`}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">${drillTitle}</h2>
+            <div class="breadcrumbs" style="margin-top:4px;">
+              <button class="crumb-btn" id="crumbAll">All Countries</button>
+              ${ui.drillCountry !== "all" ? `<span>/</span><button class="crumb-btn" id="crumbCountry">${escHtml(getCountry(ui.drillCountry)?.name)}</button>` : ""}
+              ${ui.drillTeam !== "all" ? `<span>/</span><span class="crumb-current">${escHtml(getTeam(ui.drillTeam)?.name)}</span>` : ""}
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="btnQuickExport">Export CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>${drillHead}</thead>
+            <tbody>${drillBody}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    bindFilterBar();
+    bindChartTooltips();
+    el.querySelectorAll("[data-chart-lvl]").forEach(btn => {
+      btn.onclick = () => { ui.chartLevel = btn.dataset.chartLvl; render(); };
+    });
+    el.querySelectorAll("[data-drill-c]").forEach(tr => {
+      tr.onclick = () => { ui.drillCountry = tr.dataset.drillC; ui.chartLevel = "team"; render(); };
+    });
+    el.querySelectorAll("[data-drill-t]").forEach(tr => {
+      tr.onclick = () => { ui.drillTeam = tr.dataset.drillT; ui.chartLevel = "rep"; render(); };
+    });
+    el.querySelectorAll("[data-open-rep]").forEach(tr => {
+      tr.onclick = () => openRepDrawer(tr.dataset.openRep);
+    });
+    const ca = document.getElementById("crumbAll");
+    if (ca) ca.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.chartLevel = "country"; render(); };
+    const cc = document.getElementById("crumbCountry");
+    if (cc) cc.onclick = () => { ui.drillTeam = "all"; ui.drillManager = "all"; ui.chartLevel = "team"; render(); };
+    document.getElementById("btnQuickExport").onclick = exportManagerReportCsv;
+  }
+
+  // ==================== VIEW: MANAGER-WISE REPORTS ====================
+  function renderReports(el) {
+    const sc = filteredScope();
+    const rows = sc.managers.map(m => {
+      const ms = managerStats(m.id);
+      const t = getTeam(m.teamId);
+      const c = getCountry(m.countryId);
+      const pctSpent = ms.given ? (ms.approved / ms.given) * 100 : 0;
+      const pctPend = ms.given ? (ms.pending / ms.given) * 100 : 0;
+      const pctAvail = ms.given ? (ms.totalFinalBalance / ms.given) * 100 : 0;
+      const expanded = ui.expandedManager === m.id;
+      const myReps = state.reps.filter(r => r.managerId === m.id);
+      return `
+        <tr class="clickable" data-expand-m="${m.id}">
+          <td><strong>${expanded ? "▾" : "▸"} ${escHtml(m.name)}</strong><div class="small muted">${escHtml(m.empId || "")}${m.designation ? ` · ${escHtml(m.designation)}` : ""}${m.hq ? ` · ${escHtml(m.hq)}` : ""}</div></td>
+          <td>${escHtml(c?.name)}</td>
+          <td>${escHtml(t?.name)}</td>
+          <td class="text-center num">${ms.repCount}</td>
+          <td class="text-right num fw-600">${fmtMoney(ms.given, m.countryId)}</td>
+          <td class="text-right num">${fmtMoney(ms.distributed, m.countryId)}</td>
+          <td class="text-right num muted">${fmtMoney(ms.undistributed, m.countryId)}</td>
+          <td class="text-right num" style="color:var(--primary)">${fmtMoney(ms.approved, m.countryId)}</td>
+          <td class="text-right num" style="color:var(--amber)">${fmtMoney(ms.pending, m.countryId)}</td>
+          <td class="text-right num fw-700" style="color:var(--emerald)">${fmtMoney(ms.totalFinalBalance, m.countryId)}</td>
+          <td>
+            <div class="dist-bar" title="Spent ${Math.round(pctSpent)}% · Pending ${Math.round(pctPend)}% · Remaining ${Math.round(pctAvail)}%">
+              <span class="bar-spent" style="width:${pctSpent}%"></span>
+              <span class="bar-pending" style="width:${pctPend}%"></span>
+              <span class="bar-avail" style="width:${Math.max(0, pctAvail)}%"></span>
+            </div>
+          </td>
+        </tr>
+        ${expanded ? `
+        <tr class="expand-row">
+          <td colspan="11">
+            <div class="expand-inner">
+              <div class="flex-between" style="margin-bottom:10px;">
+                <strong class="small">Distribution to Medical Reps under ${escHtml(m.name)} (${myReps.length} reps)</strong>
+                <span class="small muted">Manager Undistributed Pool: <strong>${fmtMoney(ms.undistributed, m.countryId)}</strong></span>
+              </div>
+              <div class="table-wrap card">
+                <table>
+                  <thead><tr><th>Code</th><th>Medical Rep</th><th class="text-right">Distributed / Received</th><th class="text-right">Approved Spend</th><th class="text-right">Pending</th><th class="text-right">Final Rep Balance</th><th class="text-center">Action</th></tr></thead>
+                  <tbody>
+                    ${myReps.map(r => {
+                      const rs = repStats(r.id);
+                      return `<tr>
+                        <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
+                        <td class="fw-600">${escHtml(r.name)}${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}${r.status && r.status !== "Active" ? ` <span class="badge badge-pending">${escHtml(r.status)}</span>` : ""}</td>
+                        <td class="text-right num">${fmtMoney(rs.received, r.countryId)}</td>
+                        <td class="text-right num" style="color:var(--primary)">${fmtMoney(rs.approved, r.countryId)}</td>
+                        <td class="text-right num" style="color:var(--amber)">${fmtMoney(rs.pending, r.countryId)}</td>
+                        <td class="text-right num fw-700" style="color:${rs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(rs.available, r.countryId)}</td>
+                        <td class="text-center"><button class="btn btn-secondary btn-sm" data-open-rep="${r.id}">View Ledger</button></td>
+                      </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </td>
+        </tr>` : ""}
+      `;
+    }).join("");
+
+    el.innerHTML = `
+      ${renderFilterBar(false)}
+      <div class="notice">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        Click any <strong>Manager row</strong> below to expand and inspect exact funds distributed to every medical rep and each rep's final balance.
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Overall Manager-Wise Fund Distribution &amp; Balance Report</h2>
+            <div class="card-sub">${sc.managers.length} managers · Total Final Balance: <strong>${fmtMoney(sc.finalBalance, ui.drillCountry)}</strong></div>
+          </div>
+          <div class="flex-center">
+            <button class="btn btn-primary btn-sm" id="btnExportCsv">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Export Manager Report CSV
+            </button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Manager</th><th>Country</th><th>Team</th><th class="text-center">Reps</th>
+                <th class="text-right">Fund Given</th><th class="text-right">Distributed</th>
+                <th class="text-right">Undistributed</th><th class="text-right">Approved Spend</th>
+                <th class="text-right">Pending</th><th class="text-right">Final Balance</th><th>Split</th>
+              </tr>
+            </thead>
+            <tbody>${rows || `<tr><td colspan="11" class="empty-state">No managers match filter.</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    bindFilterBar();
+    el.querySelectorAll("[data-expand-m]").forEach(tr => {
+      tr.onclick = () => {
+        const id = tr.dataset.expandM;
+        ui.expandedManager = ui.expandedManager === id ? null : id;
+        render();
+      };
+    });
+    el.querySelectorAll("[data-open-rep]").forEach(btn => {
+      btn.onclick = e => { e.stopPropagation(); openRepDrawer(btn.dataset.openRep); };
+    });
+    document.getElementById("btnExportCsv").onclick = exportManagerReportCsv;
+  }
+
+  function exportManagerReportCsv() {
+    const sc = filteredScope();
+    const header = ["Country", "Team", "Manager", "RepCode", "RepName", "ManagerFundGiven", "ManagerUndistributed", "RepReceived", "RepApprovedSpend", "RepPending", "RepFinalBalance"];
+    const lines = [header.join(",")];
+    sc.managers.forEach(m => {
+      const ms = managerStats(m.id);
+      const c = getCountry(m.countryId)?.name || "";
+      const t = getTeam(m.teamId)?.name || "";
+      state.reps.filter(r => r.managerId === m.id).forEach(r => {
+        const rs = repStats(r.id);
+        lines.push([c, t, m.name, r.code, r.name, ms.given, ms.undistributed, rs.received, rs.approved, rs.pending, rs.available]
+          .map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
+      });
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pharmacrm_expense_report_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("CSV report exported.");
+  }
+
+  // ==================== VIEW: MANAGER VALIDATION ====================
+  function renderApprovals(el) {
+    const sc = filteredScope();
+    const counts = {
+      pending: sc.activities.filter(a => a.status === "pending").length,
+      approved: sc.activities.filter(a => a.status === "approved").length,
+      rejected: sc.activities.filter(a => a.status === "rejected").length
+    };
+    const list = sc.activities.filter(a => a.status === ui.approvalTab).sort((a, b) => b.date.localeCompare(a.date));
+    const canValidate = ui.role !== "rep";
+
+    el.innerHTML = `
+      ${renderFilterBar(true)}
+      <div class="flex-between mb-16" style="flex-wrap:wrap;">
+        <div class="tabs">
+          <button class="tab-btn ${ui.approvalTab === "pending" ? "active" : ""}" data-atab="pending">Pending (${counts.pending})</button>
+          <button class="tab-btn ${ui.approvalTab === "approved" ? "active" : ""}" data-atab="approved">Approved (${counts.approved})</button>
+          <button class="tab-btn ${ui.approvalTab === "rejected" ? "active" : ""}" data-atab="rejected">Rejected (${counts.rejected})</button>
+        </div>
+        ${!canValidate ? `<span class="badge badge-pending">Viewing as Medical Rep (read-only validation status)</span>` : `<span class="small muted">Click any bill or activity photo to inspect fullscreen</span>`}
+      </div>
+
+      ${list.length ? `<div class="approval-grid">
+        ${list.map(a => {
+          const rep = getRep(a.repId);
+          const team = getTeam(a.teamId);
+          const c = getCountry(a.countryId);
+          const mgr = getManager(a.managerId);
+          const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+          return `
+          <div class="approval-card">
+            <div class="approval-head">
+              <div>
+                <div class="flex-center">
+                  <span class="badge badge-${a.status}">${a.status.toUpperCase()}</span>
+                  <span class="badge badge-slate num">${escHtml(a.id)}</span>
+                </div>
+                <div class="fw-700" style="margin-top:6px; font-size:14.5px;">${escHtml(actLabel)}</div>
+                <div class="small muted">${escHtml(rep?.name)} (${escHtml(rep?.code)}) · ${escHtml(team?.name)} · ${escHtml(c?.name)}</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="fw-700 num" style="font-size:18px; color:var(--text);">${fmtMoney(a.amount, a.countryId)}</div>
+                <div class="small muted">${a.date}</div>
+              </div>
+            </div>
+            <div class="approval-body">
+              <div class="small">
+                <strong>Stakeholder (${escHtml(a.stakeholderType)}):</strong> ${escHtml(a.stakeholderName)}
+              </div>
+              <div class="small muted">${escHtml(a.notes)}</div>
+              <div class="photo-pair">
+                <div class="photo-tile" data-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill / Receipt — ${escHtml(a.id)} (${fmtMoney(a.amount, a.countryId)})">
+                  <img src="${a.billPhoto}" alt="Bill photo" />
+                  <div class="photo-caption">BILL / RECEIPT PHOTO</div>
+                </div>
+                <div class="photo-tile" data-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(actLabel)}">
+                  <img src="${a.activityPhoto}" alt="Activity photo" />
+                  <div class="photo-caption">ACTIVITY PHOTO PROOF</div>
+                </div>
+              </div>
+              ${a.rejectReason ? `<div class="notice danger" style="margin:0;"><strong>Rejection Reason:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
+              ${a.status !== "pending" ? `<div class="small muted">Reviewed by <strong>${escHtml(a.reviewedBy || mgr?.name)}</strong> on ${a.reviewedAt}</div>` : `<div class="small muted">Assigned Manager: <strong>${escHtml(mgr?.name)}</strong></div>`}
+            </div>
+            <div class="approval-foot">
+              <button class="btn btn-ghost btn-sm" data-open-rep="${a.repId}" style="margin-right:auto;">Rep Balance</button>
+              ${a.status === "pending" && canValidate ? `
+                <button class="btn btn-rose btn-sm" data-reject="${a.id}">Reject &amp; Refund</button>
+                <button class="btn btn-emerald btn-sm" data-approve="${a.id}">✓ Final Approve</button>
+              ` : a.status === "approved" ? `<span class="small fw-600" style="color:var(--emerald)">Deducted from rep balance</span>` : `<span class="small fw-600" style="color:var(--rose)">Refunded to rep balance</span>`}
+            </div>
+          </div>`;
+        }).join("")}
+      </div>` : `<div class="card empty-state">No ${ui.approvalTab} activities matching your filters.</div>`}
+    `;
+
+    bindFilterBar();
+    el.querySelectorAll("[data-atab]").forEach(b => { b.onclick = () => { ui.approvalTab = b.dataset.atab; render(); }; });
+    el.querySelectorAll("[data-lightbox]").forEach(tile => { tile.onclick = () => openLightbox(tile.dataset.lightbox, tile.dataset.lbtitle); });
+    el.querySelectorAll("[data-open-rep]").forEach(b => { b.onclick = () => openRepDrawer(b.dataset.openRep); });
+    el.querySelectorAll("[data-approve]").forEach(b => {
+      b.onclick = () => {
+        const a = state.activities.find(x => x.id === b.dataset.approve);
+        if (!a) return;
+        a.status = "approved";
+        a.reviewedBy = ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin / " + (getManager(a.managerId)?.name || "Manager");
+        a.reviewedAt = new Date().toISOString().slice(0, 10);
+        saveState();
+        toast(`${a.id} approved! Deduction finalized.`);
+        render();
+      };
+    });
+    el.querySelectorAll("[data-reject]").forEach(b => {
+      b.onclick = () => {
+        const a = state.activities.find(x => x.id === b.dataset.reject);
+        if (!a) return;
+        openModal(
+          `Reject Activity ${a.id}`,
+          `<div class="form-field">
+            <label>Reason for Rejection <span class="req">*</span></label>
+            <textarea id="rejReasonInput" rows="3" placeholder="e.g., Receipt blurry, missing attendee photo, exceeds cap..."></textarea>
+            <span class="form-hint">Rejecting automatically refunds ${fmtMoney(a.amount, a.countryId)} back to ${escHtml(getRep(a.repId)?.name)}'s available balance.</span>
+          </div>`,
+          `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+           <button class="btn btn-rose" id="confirmRejectBtn">Confirm Reject &amp; Refund</button>`
+        );
+        document.getElementById("confirmRejectBtn").onclick = () => {
+          const reason = document.getElementById("rejReasonInput").value.trim();
+          if (!reason) return toast("Please enter a rejection reason.", "error");
+          a.status = "rejected";
+          a.rejectReason = reason;
+          a.reviewedBy = ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin";
+          a.reviewedAt = new Date().toISOString().slice(0, 10);
+          saveState();
+          closeModal();
+          toast(`${a.id} rejected and balance refunded.`, "warn");
+          render();
+        };
+      };
+    });
+  }
+
+  // ==================== VIEW: FUNDS & DISTRIBUTION ====================
+  function renderFunds(el) {
+    const today = new Date().toISOString().slice(0, 10);
+    const mgrOptions = state.managers.map(m => {
+      const ms = managerStats(m.id);
+      return `<option value="${m.id}">${escHtml(m.name)} — ${escHtml(getCountry(m.countryId)?.name)} / ${escHtml(getTeam(m.teamId)?.name)} (Pool: ${fmtMoney(ms.undistributed, m.countryId)})</option>`;
+    }).join("");
+    const activeMgrId = ui.role === "manager" ? ui.actorId : state.managers[0]?.id;
+    const distReps = ui.role === "manager" ? state.reps.filter(r => r.managerId === ui.actorId) : state.reps;
+    const activeRepId = ui.role === "rep" ? ui.actorId : state.reps[0]?.id;
+
+    // Combined ledger
+    const ledger = [];
+    state.allocations.forEach(a => ledger.push({ type: "alloc", label: "Company → Manager", badge: "badge-blue", date: a.date, id: a.id, who: getManager(a.managerId)?.name, sub: `${getCountry(a.countryId)?.name} · ${getTeam(a.teamId)?.name}`, note: a.note, amount: a.amount, countryId: a.countryId }));
+    state.distributions.forEach(d => ledger.push({ type: "dist", label: "Manager → Rep", badge: "badge-teal", date: d.date, id: d.id, who: `${getManager(d.managerId)?.name} → ${getRep(d.repId)?.name}`, sub: `${getCountry(d.countryId)?.name} · ${getTeam(d.teamId)?.name}`, note: d.note, amount: d.amount, countryId: d.countryId }));
+    state.repReports.forEach(r => ledger.push({ type: "report", label: "Rep Funds Received", badge: "badge-violet", date: r.date, id: r.id, who: getRep(r.repId)?.name, sub: `${r.reference} · ${getTeam(r.teamId)?.name}`, note: r.note, amount: r.amount, countryId: r.countryId }));
+    ledger.sort((a, b) => b.date.localeCompare(a.date));
+    const shown = ui.fundTab === "all" ? ledger : ledger.filter(x => x.type === ui.fundTab);
+
+    el.innerHTML = `
+      <div class="grid-equal">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">1. Allocate Fund to Manager</h2><div class="card-sub">Company budget → Manager pool</div></div>
+            <span class="badge badge-blue">Admin</span>
+          </div>
+          <form class="card-body" id="formAlloc">
+            <div class="form-grid">
+              <div class="form-field full">
+                <label>Manager <span class="req">*</span></label>
+                <select id="allocMgr">${mgrOptions}</select>
+              </div>
+              <div class="form-field">
+                <label>Amount <span class="req">*</span></label>
+                <input type="number" id="allocAmt" min="1" step="any" placeholder="e.g., 500000" required />
+              </div>
+              <div class="form-field">
+                <label>Date</label>
+                <input type="date" id="allocDate" value="${today}" required />
+              </div>
+              <div class="form-field full">
+                <label>Note / Reference</label>
+                <input type="text" id="allocNote" placeholder="e.g., December CRM top-up" />
+              </div>
+            </div>
+            <div style="margin-top:14px;"><button class="btn btn-primary" type="submit">Allocate to Manager</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">2. Distribute Fund to Medical Rep</h2><div class="card-sub">Manager pool → Rep advance balance</div></div>
+            <span class="badge badge-teal">Manager</span>
+          </div>
+          <form class="card-body" id="formDist">
+            <div class="form-grid">
+              <div class="form-field full">
+                <label>Medical Rep <span class="req">*</span></label>
+                <select id="distRep">
+                  ${distReps.map(r => {
+                    const ms = managerStats(r.managerId);
+                    return `<option value="${r.id}">${escHtml(r.code)} — ${escHtml(r.name)} (${escHtml(getTeam(r.teamId)?.name)} · Mgr Pool: ${fmtMoney(ms.undistributed, r.countryId)})</option>`;
+                  }).join("")}
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Amount <span class="req">*</span></label>
+                <input type="number" id="distAmt" min="1" step="any" placeholder="e.g., 150000" required />
+              </div>
+              <div class="form-field">
+                <label>Date</label>
+                <input type="date" id="distDate" value="${today}" required />
+              </div>
+              <div class="form-field full">
+                <label>Note</label>
+                <input type="text" id="distNote" placeholder="e.g., Round Table & CME advance" />
+              </div>
+            </div>
+            <div style="margin-top:14px;"><button class="btn btn-primary" type="submit">Distribute to Rep</button></div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-header">
+          <div><h2 class="card-title">3. Delegate Report: Funds Received</h2><div class="card-sub">Each medical rep logs and confirms the money they received into their running balance</div></div>
+          <span class="badge badge-violet">Medical Rep</span>
+        </div>
+        <form class="card-body" id="formRepReport">
+          <div class="form-grid">
+            <div class="form-field">
+              <label>Delegate / Rep <span class="req">*</span></label>
+              <select id="rrRep">
+                ${state.reps.map(r => `<option value="${r.id}" ${r.id === activeRepId ? "selected" : ""}>${escHtml(r.code)} — ${escHtml(r.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Amount Received <span class="req">*</span></label>
+              <input type="number" id="rrAmt" min="1" step="any" placeholder="e.g., 150000" required />
+            </div>
+            <div class="form-field">
+              <label>Receipt / Transfer Ref</label>
+              <input type="text" id="rrRef" placeholder="e.g., BANK-2026-884" />
+            </div>
+            <div class="form-field">
+              <label>Date Received</label>
+              <input type="date" id="rrDate" value="${today}" required />
+            </div>
+          </div>
+          <div style="margin-top:12px;"><button class="btn btn-primary" type="submit">Log Funds Received</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Fund Flow Ledger (${shown.length})</h2>
+          <div class="tabs">
+            <button class="tab-btn ${ui.fundTab === "all" ? "active" : ""}" data-ftab="all">All</button>
+            <button class="tab-btn ${ui.fundTab === "alloc" ? "active" : ""}" data-ftab="alloc">Allocations</button>
+            <button class="tab-btn ${ui.fundTab === "dist" ? "active" : ""}" data-ftab="dist">Distributions</button>
+            <button class="tab-btn ${ui.fundTab === "report" ? "active" : ""}" data-ftab="report">Rep Reports</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>ID</th><th>Type</th><th>Party</th><th>Details</th><th class="text-right">Amount</th></tr></thead>
+            <tbody>
+              ${shown.slice(0, 60).map(x => `<tr>
+                <td class="num">${x.date}</td>
+                <td><span class="badge badge-slate num">${escHtml(x.id)}</span></td>
+                <td><span class="badge ${x.badge}">${x.label}</span></td>
+                <td><strong>${escHtml(x.who)}</strong><div class="small muted">${escHtml(x.sub)}</div></td>
+                <td class="small muted">${escHtml(x.note)}</td>
+                <td class="text-right num fw-700">${fmtMoney(x.amount, x.countryId)}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    el.querySelectorAll("[data-ftab]").forEach(b => { b.onclick = () => { ui.fundTab = b.dataset.ftab; render(); }; });
+
+    document.getElementById("formAlloc").onsubmit = e => {
+      e.preventDefault();
+      const mid = document.getElementById("allocMgr").value;
+      const amt = Number(document.getElementById("allocAmt").value);
+      const m = getManager(mid);
+      if (!m || amt <= 0) return;
+      state.allocations.unshift({
+        id: `AL-${String(state.allocations.length + 1).padStart(3, "0")}`,
+        date: document.getElementById("allocDate").value,
+        countryId: m.countryId, teamId: m.teamId, managerId: m.id,
+        amount: amt, note: document.getElementById("allocNote").value.trim() || "Budget allocation"
+      });
+      saveState();
+      toast(`Allocated ${fmtMoney(amt, m.countryId)} to ${m.name}.`);
+      render();
+    };
+
+    document.getElementById("formDist").onsubmit = e => {
+      e.preventDefault();
+      const rid = document.getElementById("distRep").value;
+      const amt = Number(document.getElementById("distAmt").value);
+      const r = getRep(rid);
+      if (!r || amt <= 0) return;
+      const ms = managerStats(r.managerId);
+      if (amt > ms.undistributed) {
+        return toast(`Exceeds manager's undistributed pool (${fmtMoney(ms.undistributed, r.countryId)}). Allocate more first.`, "error");
+      }
+      state.distributions.unshift({
+        id: `DS-${String(state.distributions.length + 1).padStart(3, "0")}`,
+        date: document.getElementById("distDate").value,
+        countryId: r.countryId, teamId: r.teamId, managerId: r.managerId, repId: r.id,
+        amount: amt, note: document.getElementById("distNote").value.trim() || "CRM advance distribution"
+      });
+      saveState();
+      toast(`Distributed ${fmtMoney(amt, r.countryId)} to ${r.name}.`);
+      render();
+    };
+
+    document.getElementById("formRepReport").onsubmit = e => {
+      e.preventDefault();
+      const rid = document.getElementById("rrRep").value;
+      const amt = Number(document.getElementById("rrAmt").value);
+      const r = getRep(rid);
+      if (!r || amt <= 0) return;
+      state.repReports.unshift({
+        id: `FR-${String(state.repReports.length + 1).padStart(3, "0")}`,
+        date: document.getElementById("rrDate").value,
+        countryId: r.countryId, teamId: r.teamId, managerId: r.managerId, repId: r.id,
+        amount: amt,
+        reference: document.getElementById("rrRef").value.trim() || `REF-${Date.now().toString().slice(-5)}`,
+        note: "Confirmed funds received by delegate"
+      });
+      saveState();
+      toast(`Logged ${fmtMoney(amt, r.countryId)} funds received for ${r.name}.`);
+      render();
+    };
+  }
+
+  // ==================== VIEW: SUBMIT CRM ACTIVITY ====================
+  let draftBillPhoto = null;
+  let draftActivityPhoto = null;
+
+  function renderSubmit(el) {
+    const selectedRepId = (ui.role === "rep" && ui.actorId) ? ui.actorId : (state.reps[0]?.id);
+    const rep = getRep(selectedRepId);
+    const rs = repStats(rep.id);
+    const today = new Date().toISOString().slice(0, 10);
+
+    el.innerHTML = `
+      <div class="balance-strip">
+        <div class="bal-item"><span>Funds Received</span><strong class="num" id="balRec">${fmtMoney(rs.received, rep.countryId)}</strong></div>
+        <div class="bal-item"><span>Approved Spend</span><strong class="num" id="balApp">${fmtMoney(rs.approved, rep.countryId)}</strong></div>
+        <div class="bal-item"><span>Pending Validation</span><strong class="num" id="balPen">${fmtMoney(rs.pending, rep.countryId)}</strong></div>
+        <div class="bal-item"><span>Available Balance</span><strong class="num" id="balAvl">${fmtMoney(rs.available, rep.countryId)}</strong></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Submit New CRM Activity</h2>
+            <div class="card-sub">Amount deducts automatically from Funds Received and goes to Manager for final validation</div>
+          </div>
+          <span class="badge badge-pending">Both Photos Required</span>
+        </div>
+        <form class="card-body" id="formSubmitAct">
+          <div class="form-grid">
+            <div class="form-field">
+              <label>Medical Rep / Delegate <span class="req">*</span></label>
+              <select id="subRep">
+                ${state.reps.map(r => {
+                  const rstat = repStats(r.id);
+                  return `<option value="${r.id}" ${r.id === rep.id ? "selected" : ""}>${escHtml(r.code)} — ${escHtml(r.name)} (${escHtml(getTeam(r.teamId)?.name)} · Avl: ${fmtMoney(rstat.available, r.countryId)})</option>`;
+                }).join("")}
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Activity Date <span class="req">*</span></label>
+              <input type="date" id="subDate" value="${today}" required />
+            </div>
+
+            <div class="form-field full">
+              <label>Détails &amp; Objectif de l'Activité <span class="req">*</span></label>
+              <select id="subActivity" required>
+                ${state.activityTypes.map(a => `<option value="${escHtml(a)}">${escHtml(a)}</option>`).join("")}
+              </select>
+            </div>
+
+            <div class="form-field full" id="otherActWrap" style="display:none;">
+              <label>Specify "Other:" Activity <span class="req">*</span></label>
+              <input type="text" id="subOtherText" placeholder="Enter custom activity name & objective" />
+            </div>
+
+            <div class="form-field">
+              <label>Stakeholder Type <span class="req">*</span></label>
+              <select id="subStType">
+                <option value="Doctor">Doctor</option>
+                <option value="Pharmacist">Pharmacist</option>
+                <option value="Other Key Stakeholder">Other Key Stakeholder</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>Doctor / Pharmacist / Stakeholder Name <span class="req">*</span></label>
+              <input type="text" id="subStName" placeholder="e.g., Dr. Rachid Berrada (Cardiology)" required />
+            </div>
+
+            <div class="form-field">
+              <label>Amount Spent (${escHtml(getCountry(rep.countryId)?.currency)}) <span class="req">*</span></label>
+              <input type="number" id="subAmount" min="1" step="any" placeholder="e.g., 50000" required />
+              <span class="form-hint" id="afterDeductHint">Enter amount to preview remaining balance after auto-deduction.</span>
+            </div>
+            <div class="form-field">
+              <label>Notes / Objectif</label>
+              <input type="text" id="subNotes" placeholder="Venue, number of attendees, key objective..." />
+            </div>
+          </div>
+
+          <div style="margin-top:18px;">
+            <label style="font-size:12px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:8px;">
+              MANDATORY PHOTO PROOF <span style="color:var(--rose)">*</span> (Submission blocked until both are attached)
+            </label>
+            <div class="upload-grid">
+              <div class="upload-box ${draftBillPhoto ? "filled" : ""}" id="billBox">
+                ${draftBillPhoto
+                  ? `<img src="${draftBillPhoto}" class="upload-preview" id="billPrev" alt="Bill preview"/>`
+                  : `<div style="padding:18px 8px; color:var(--text-subtle);"><strong>1. Photo of the Bill / Receipt</strong><div class="small">Upload clear invoice or receipt image</div></div>`}
+                <input type="file" id="billFile" accept="image/*" style="display:none;" />
+                <div class="upload-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickBill">Upload Bill Photo</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnSampleBill">Use Sample Receipt</button>
+                </div>
+              </div>
+
+              <div class="upload-box ${draftActivityPhoto ? "filled" : ""}" id="actBox">
+                ${draftActivityPhoto
+                  ? `<img src="${draftActivityPhoto}" class="upload-preview" id="actPrev" alt="Activity preview"/>`
+                  : `<div style="padding:18px 8px; color:var(--text-subtle);"><strong>2. Photo of the Activity</strong><div class="small">Dinner meeting, CME, Staff Meet, etc.</div></div>`}
+                <input type="file" id="actFile" accept="image/*" style="display:none;" />
+                <div class="upload-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickAct">Upload Activity Photo</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnSampleAct">Use Sample Event</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex-between" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border); flex-wrap:wrap;">
+            <span class="small muted">Validating Manager: <strong id="valMgrName">${escHtml(getManager(rep.managerId)?.name)}</strong></span>
+            <button type="submit" class="btn btn-primary">Submit Activity &amp; Deduct Balance</button>
+          </div>
+        </form>
+      </div>
+    `;
+
+    const subRep = document.getElementById("subRep");
+    const subActivity = document.getElementById("subActivity");
+    const subAmount = document.getElementById("subAmount");
+    const hint = document.getElementById("afterDeductHint");
+
+    function updateHint() {
+      const r = getRep(subRep.value);
+      const rstat = repStats(r.id);
+      const amt = Number(subAmount.value || 0);
+      const after = rstat.available - amt;
+      document.getElementById("balRec").textContent = fmtMoney(rstat.received, r.countryId);
+      document.getElementById("balApp").textContent = fmtMoney(rstat.approved, r.countryId);
+      document.getElementById("balPen").textContent = fmtMoney(rstat.pending, r.countryId);
+      document.getElementById("balAvl").textContent = fmtMoney(rstat.available, r.countryId);
+      document.getElementById("valMgrName").textContent = getManager(r.managerId)?.name || "";
+      if (!amt) {
+        hint.textContent = "Enter amount to preview remaining balance after auto-deduction.";
+        hint.style.color = "";
+      } else if (after < 0) {
+        hint.innerHTML = `⚠ Exceeds available balance! New balance would be <strong>${fmtMoney(after, r.countryId)}</strong>.`;
+        hint.style.color = "var(--rose)";
+      } else {
+        hint.innerHTML = `Auto-deduct preview: New available balance = <strong>${fmtMoney(after, r.countryId)}</strong>`;
+        hint.style.color = "var(--emerald)";
+      }
+    }
+
+    subRep.onchange = () => { if (ui.role === "rep") ui.actorId = subRep.value; updateHint(); };
+    subAmount.oninput = updateHint;
+    subActivity.onchange = () => {
+      document.getElementById("otherActWrap").style.display = subActivity.value.toLowerCase().startsWith("other") ? "flex" : "none";
+    };
+
+    // File pickers
+    document.getElementById("btnPickBill").onclick = () => document.getElementById("billFile").click();
+    document.getElementById("btnPickAct").onclick = () => document.getElementById("actFile").click();
+    document.getElementById("billFile").onchange = e => readImageFile(e.target.files[0], url => { draftBillPhoto = url; renderSubmit(el); });
+    document.getElementById("actFile").onchange = e => readImageFile(e.target.files[0], url => { draftActivityPhoto = url; renderSubmit(el); });
+
+    document.getElementById("btnSampleBill").onclick = () => {
+      const r = getRep(subRep.value);
+      const amt = Number(subAmount.value || 350);
+      draftBillPhoto = makeBillSvg(subActivity.value, amt, getCountry(r.countryId)?.currency || "EUR", document.getElementById("subDate").value, "INV-DEMO");
+      renderSubmit(el);
+    };
+    document.getElementById("btnSampleAct").onclick = () => {
+      draftActivityPhoto = makeEventSvg(subActivity.value, document.getElementById("subStName").value || "Doctors & Pharmacists", document.getElementById("subDate").value, "#0f766e", "#1e3a5f");
+      renderSubmit(el);
+    };
+
+    const bp = document.getElementById("billPrev");
+    if (bp) bp.onclick = () => openLightbox(draftBillPhoto, "Bill / Receipt Preview");
+    const ap = document.getElementById("actPrev");
+    if (ap) ap.onclick = () => openLightbox(draftActivityPhoto, "Activity Photo Preview");
+
+    document.getElementById("formSubmitAct").onsubmit = e => {
+      e.preventDefault();
+      const r = getRep(subRep.value);
+      const amt = Number(subAmount.value);
+      const actType = subActivity.value;
+      const otherText = document.getElementById("subOtherText").value.trim();
+      if (actType.toLowerCase().startsWith("other") && !otherText) {
+        return toast("Please specify the custom 'Other:' activity name.", "error");
+      }
+      if (!draftBillPhoto || !draftActivityPhoto) {
+        document.getElementById("billBox").classList.toggle("missing", !draftBillPhoto);
+        document.getElementById("actBox").classList.toggle("missing", !draftActivityPhoto);
+        return toast("Both Bill photo and Activity photo are mandatory.", "error");
+      }
+      const rstat = repStats(r.id);
+      if (amt > rstat.available) {
+        return toast(`Insufficient balance (${fmtMoney(rstat.available, r.countryId)} available). Report more funds received first.`, "error");
+      }
+      const newAct = {
+        id: `ACT-${1001 + state.activities.length}`,
+        date: document.getElementById("subDate").value,
+        countryId: r.countryId, teamId: r.teamId, managerId: r.managerId, repId: r.id,
+        activityType: actType,
+        otherText,
+        stakeholderType: document.getElementById("subStType").value,
+        stakeholderName: document.getElementById("subStName").value.trim(),
+        amount: amt,
+        notes: document.getElementById("subNotes").value.trim() || `${actType} submitted with photo proofs.`,
+        billPhoto: draftBillPhoto,
+        activityPhoto: draftActivityPhoto,
+        status: "pending",
+        rejectReason: "",
+        reviewedBy: "",
+        reviewedAt: ""
+      };
+      state.activities.unshift(newAct);
+      draftBillPhoto = null;
+      draftActivityPhoto = null;
+      saveState();
+      updateGlobalChrome();
+      toast(`Submitted ${newAct.id}! ${fmtMoney(amt, r.countryId)} auto-deducted (pending manager approval).`);
+      render();
+    };
+  }
+
+  function readImageFile(file, cb) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => cb(e.target.result);
+    reader.readAsDataURL(file);
+  }
+
+  // ==================== VIEW: SETTINGS ====================
+  function renderSettings(el) {
+    el.innerHTML = `
+      <div class="grid-equal">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">4 Countries &amp; Currencies</h2><div class="card-sub">Rename countries or change currency — updates all reports &amp; charts live</div></div>
+          </div>
+          <div class="card-body">
+            ${state.countries.map(c => `
+              <div class="form-grid" style="grid-template-columns: 1.6fr 0.7fr auto; margin-bottom:10px; align-items:end;">
+                <div class="form-field"><label>Country Name</label><input type="text" data-cname="${c.id}" value="${escHtml(c.name)}" /></div>
+                <div class="form-field"><label>Currency</label>
+                  <select data-ccur="${c.id}">
+                    ${["XAF", "EUR", "USD", "MAD", "TND", "DZD", "XOF", "GBP", "AED", "SAR"].map(cur => `<option value="${cur}" ${c.currency === cur ? "selected" : ""}>${cur}</option>`).join("")}
+                  </select>
+                </div>
+                <button class="btn btn-secondary btn-sm" data-save-c="${c.id}">Save</button>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Custom CRM Activity List (${state.activityTypes.length})</h2><div class="card-sub">Pre-loaded with your exact bilingual English/French list</div></div>
+          </div>
+          <div class="card-body">
+            <form id="formAddActType" class="flex-center mb-16">
+              <input type="text" id="newActInput" placeholder="Add new CRM activity..." style="flex:1; padding:8px 11px; border:1px solid var(--border-strong); border-radius:8px;" />
+              <button class="btn btn-primary btn-sm" type="submit">+ Add</button>
+            </form>
+            <div style="max-height:300px; overflow-y:auto;">
+              ${state.activityTypes.map((a, idx) => `
+                <div class="activity-item">
+                  <strong>${escHtml(a)}</strong>
+                  <button class="btn btn-ghost btn-sm" data-del-act="${idx}" style="color:var(--rose)">Remove</button>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-header">
+          <div><h2 class="card-title">Add New Team (Scale to 10+ Teams per Country)</h2><div class="card-sub">Creates a new team and assigns its validating manager</div></div>
+        </div>
+        <form class="card-body" id="formAddTeam">
+          <div class="form-grid" style="grid-template-columns: 1fr 1.2fr 1.2fr auto; align-items:end;">
+            <div class="form-field"><label>Country</label>
+              <select id="ntCountry">${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)} (${state.teams.filter(t => t.countryId === c.id).length} teams)</option>`).join("")}</select>
+            </div>
+            <div class="form-field"><label>Team Name</label><input type="text" id="ntName" placeholder="e.g., Immunology Team" required /></div>
+            <div class="form-field"><label>Manager Name</label><input type="text" id="ntManager" placeholder="e.g., Dr. Samir Haddad" required /></div>
+            <button class="btn btn-primary" type="submit">+ Create Team</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div><h2 class="card-title">Demo Data Management</h2><div class="card-sub">All changes persist in your browser's localStorage</div></div>
+          <button class="btn btn-rose btn-sm" id="btnResetAll">Reset Model to Clean Demo Data</button>
+        </div>
+        <div class="card-body small muted">
+          Current model contains <strong>${state.countries.length} countries</strong>, <strong>${state.teams.length} teams</strong>, <strong>${state.managers.length} managers</strong>, <strong>${state.reps.length} medical reps</strong>, and <strong>${state.activities.length} CRM activities</strong>.
+        </div>
+      </div>
+    `;
+
+    el.querySelectorAll("[data-save-c]").forEach(btn => {
+      btn.onclick = () => {
+        const cid = btn.dataset.saveC;
+        const c = getCountry(cid);
+        c.name = el.querySelector(`[data-cname="${cid}"]`).value.trim() || c.name;
+        c.currency = el.querySelector(`[data-ccur="${cid}"]`).value;
+        saveState();
+        toast(`Updated ${c.name} (${c.currency}).`);
+        render();
+      };
+    });
+
+    document.getElementById("formAddActType").onsubmit = e => {
+      e.preventDefault();
+      const v = document.getElementById("newActInput").value.trim();
+      if (!v) return;
+      if (state.activityTypes.includes(v)) return toast("Activity already exists.", "warn");
+      state.activityTypes.splice(Math.max(0, state.activityTypes.length - 1), 0, v);
+      saveState();
+      toast(`Added activity: ${v}`);
+      render();
+    };
+
+    el.querySelectorAll("[data-del-act]").forEach(btn => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.delAct);
+        if (state.activityTypes.length <= 1) return toast("At least one activity is required.", "error");
+        const removed = state.activityTypes.splice(idx, 1)[0];
+        saveState();
+        toast(`Removed: ${removed}`);
+        render();
+      };
+    });
+
+    document.getElementById("formAddTeam").onsubmit = e => {
+      e.preventDefault();
+      const cid = document.getElementById("ntCountry").value;
+      const tname = document.getElementById("ntName").value.trim();
+      const mname = document.getElementById("ntManager").value.trim();
+      const tid = `t${Date.now().toString(36)}`;
+      const mid = `m${Date.now().toString(36)}`;
+      state.teams.push({ id: tid, countryId: cid, name: tname, managerId: mid });
+      state.managers.push({ id: mid, countryId: cid, teamId: tid, name: mname });
+      saveState();
+      toast(`Created "${tname}" managed by ${mname}.`);
+      render();
+    };
+
+    document.getElementById("btnResetAll").onclick = () => {
+      localStorage.removeItem(STORAGE_KEY);
+      state = buildSeedState();
+      ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillActivity = "all";
+      toast("Model reset to fresh 100-rep demo data.");
+      render();
+    };
+  }
+
+  // Main render dispatcher
+  function render() {
+    updateGlobalChrome();
+    const container = document.getElementById("viewContainer");
+    if (ui.view === "dashboard") renderDashboard(container);
+    else if (ui.view === "reports") renderReports(container);
+    else if (ui.view === "approvals") renderApprovals(container);
+    else if (ui.view === "funds") renderFunds(container);
+    else if (ui.view === "submit") renderSubmit(container);
+    else if (ui.view === "settings") renderSettings(container);
+  }
+
+  // Global Event Wiring
+  document.querySelectorAll(".nav-btn").forEach(btn => {
+    btn.onclick = () => {
+      ui.view = btn.dataset.view;
+      document.getElementById("sidebar").classList.remove("open");
+      render();
+    };
+  });
+  document.querySelectorAll(".role-pill").forEach(btn => {
+    btn.onclick = () => {
+      ui.role = btn.dataset.role;
+      ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all";
+      if (ui.role === "manager") {
+        ui.actorId = state.managers[0]?.id;
+        ui.chartLevel = "rep";
+      } else if (ui.role === "rep") {
+        ui.actorId = state.reps[0]?.id;
+        ui.view = "submit";
+      } else {
+        ui.actorId = null;
+        ui.chartLevel = "country";
+      }
+      render();
+    };
+  });
+  document.getElementById("actorSelect").onchange = e => {
+    ui.actorId = e.target.value;
+    render();
+  };
+  document.getElementById("mobileMenuBtn").onclick = () => {
+    document.getElementById("sidebar").classList.toggle("open");
+  };
+  document.getElementById("modalClose").onclick = closeModal;
+  document.getElementById("modalBackdrop").onclick = e => { if (e.target.id === "modalBackdrop") closeModal(); };
+  document.getElementById("drawerClose").onclick = () => document.getElementById("drawerBackdrop").classList.remove("open");
+  document.getElementById("drawerBackdrop").onclick = e => { if (e.target.id === "drawerBackdrop") document.getElementById("drawerBackdrop").classList.remove("open"); };
+
+  render();
+})();
+</script>
+</body>
+</html>
