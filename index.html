@@ -1195,7 +1195,7 @@ import {
     fresh.requireAuth = state.requireAuth || false;
     state = fresh;
     saveState();
-    ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillActivity = "all";
+    ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all";
 
     if (db && cloudStatus === "live") {
       try {
@@ -1368,6 +1368,7 @@ import {
     drillCountry: "all",
     drillTeam: "all",
     drillManager: "all",
+    drillRep: "all",
     drillActivity: "all",
     approvalTab: "pending",
     expandedManager: null,
@@ -1458,6 +1459,10 @@ import {
       managers = managers.filter(m => m.id === ui.drillManager);
       reps = reps.filter(r => r.managerId === ui.drillManager);
       activities = activities.filter(a => a.managerId === ui.drillManager);
+    }
+    if (ui.drillRep !== "all") {
+      reps = reps.filter(r => r.id === ui.drillRep);
+      activities = activities.filter(a => a.repId === ui.drillRep);
     }
     if (ui.drillActivity !== "all") {
       activities = activities.filter(a => a.activityType === ui.drillActivity);
@@ -1603,9 +1608,13 @@ import {
         <div class="bal-item"><span>Pending Validation</span><strong class="num">${fmtMoney(rs.pending, rep.countryId)}</strong></div>
       </div>
 
-      <div class="flex-between mb-16">
+      <div class="flex-between mb-16" style="flex-wrap:wrap; gap:8px;">
         <strong class="small muted">FUND RECEIPTS &amp; ADVANCES (${funds.length})</strong>
-        <button class="btn btn-primary btn-sm" id="drawerSubmitActBtn">+ Submit Activity for Rep</button>
+        <div class="flex-center" style="flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" id="drawerExportCsvBtn" title="Download Excel-ready CSV of all activities by this rep">Activity CSV</button>
+          <button class="btn btn-secondary btn-sm" id="drawerPrintBtn" title="Print or Save as PDF">Print / PDF</button>
+          <button class="btn btn-primary btn-sm" id="drawerSubmitActBtn">+ Submit Activity for Rep</button>
+        </div>
       </div>
       <div class="table-wrap card mb-16">
         <table>
@@ -1644,6 +1653,16 @@ import {
       `).join("") : `<div class="card empty-state">No CRM activities submitted yet.</div>`}
     `;
     document.getElementById("drawerBackdrop").classList.add("open");
+    document.getElementById("drawerExportCsvBtn").onclick = () => {
+      exportActivitiesCsv(acts, `${rep.code}_${rep.name}`);
+    };
+    document.getElementById("drawerPrintBtn").onclick = () => {
+      printActivityReport(
+        acts,
+        `Delegate Activity Report — ${rep.name} (${rep.code})`,
+        `${c?.name || ""} · ${t?.name || ""}${rep.hq ? ` · HQ: ${rep.hq}` : ""} · Supervisor: ${m?.name || ""}`
+      );
+    };
     document.getElementById("drawerSubmitActBtn").onclick = () => {
       document.getElementById("drawerBackdrop").classList.remove("open");
       ui.role = "rep";
@@ -1663,10 +1682,19 @@ import {
       (ui.drillCountry === "all" || m.countryId === ui.drillCountry) &&
       (ui.drillTeam === "all" || m.teamId === ui.drillTeam)
     );
+    const availReps = state.reps.filter(r => {
+      if (ui.role === "manager" && ui.actorId && r.managerId !== ui.actorId) return false;
+      if (ui.role === "rep" && ui.actorId && r.id !== ui.actorId) return false;
+      if (ui.drillCountry !== "all" && r.countryId !== ui.drillCountry) return false;
+      if (ui.drillTeam !== "all" && r.teamId !== ui.drillTeam) return false;
+      if (ui.drillManager !== "all" && r.managerId !== ui.drillManager) return false;
+      return true;
+    }).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const selectedRepVal = ui.role === "rep" && ui.actorId ? ui.actorId : ui.drillRep;
     return `
       <div class="filter-bar">
         <div class="filter-group">
-          <label>Country (4)</label>
+          <label>Country (${state.countries.length})</label>
           <select id="fCountry" ${ui.role !== "admin" ? "disabled" : ""}>
             <option value="all">All Countries (${state.countries.length})</option>
             ${state.countries.map(c => `<option value="${c.id}" ${ui.drillCountry === c.id ? "selected" : ""}>${escHtml(c.name)} (${c.currency})</option>`).join("")}
@@ -1684,6 +1712,13 @@ import {
           <select id="fManager" ${ui.role !== "admin" ? "disabled" : ""}>
             <option value="all">All Managers</option>
             ${availMgrs.map(m => `<option value="${m.id}" ${ui.drillManager === m.id ? "selected" : ""}>${escHtml(m.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="filter-group" style="min-width:190px;">
+          <label>Medical Rep (${availReps.length})</label>
+          <select id="fRep" ${ui.role === "rep" ? "disabled" : ""}>
+            <option value="all">All Medical Reps</option>
+            ${availReps.map(r => `<option value="${r.id}" ${selectedRepVal === r.id ? "selected" : ""}>${escHtml(r.name)} (${escHtml(r.code)})</option>`).join("")}
           </select>
         </div>
         ${showActivity ? `
@@ -1704,13 +1739,15 @@ import {
     const fc = document.getElementById("fCountry");
     const ft = document.getElementById("fTeam");
     const fm = document.getElementById("fManager");
+    const fr = document.getElementById("fRep");
     const fa = document.getElementById("fActivity");
-    if (fc) fc.onchange = () => { ui.drillCountry = fc.value; ui.drillTeam = "all"; ui.drillManager = "all"; render(); };
-    if (ft) ft.onchange = () => { ui.drillTeam = ft.value; ui.drillManager = "all"; render(); };
-    if (fm) fm.onchange = () => { ui.drillManager = fm.value; render(); };
+    if (fc) fc.onchange = () => { ui.drillCountry = fc.value; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; render(); };
+    if (ft) ft.onchange = () => { ui.drillTeam = ft.value; ui.drillManager = "all"; ui.drillRep = "all"; render(); };
+    if (fm) fm.onchange = () => { ui.drillManager = fm.value; ui.drillRep = "all"; render(); };
+    if (fr) fr.onchange = () => { ui.drillRep = fr.value; render(); };
     if (fa) fa.onchange = () => { ui.drillActivity = fa.value; render(); };
     const rst = document.getElementById("btnResetFilters");
-    if (rst) rst.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillActivity = "all"; render(); };
+    if (rst) rst.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all"; render(); };
   }
 
   // Grouped SVG Distribution Chart
@@ -1981,7 +2018,10 @@ import {
               ${ui.drillTeam !== "all" ? `<span>/</span><span class="crumb-current">${escHtml(getTeam(ui.drillTeam)?.name)}</span>` : ""}
             </div>
           </div>
-          <button class="btn btn-secondary btn-sm" id="btnQuickExport">Export CSV</button>
+          <div class="flex-center" style="flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" id="btnDashActCsv">Activity Details CSV</button>
+            <button class="btn btn-secondary btn-sm" id="btnQuickExport">Manager Summary CSV</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
@@ -1998,18 +2038,19 @@ import {
       btn.onclick = () => { ui.chartLevel = btn.dataset.chartLvl; render(); };
     });
     el.querySelectorAll("[data-drill-c]").forEach(tr => {
-      tr.onclick = () => { ui.drillCountry = tr.dataset.drillC; ui.chartLevel = "team"; render(); };
+      tr.onclick = () => { ui.drillCountry = tr.dataset.drillC; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.chartLevel = "team"; render(); };
     });
     el.querySelectorAll("[data-drill-t]").forEach(tr => {
-      tr.onclick = () => { ui.drillTeam = tr.dataset.drillT; ui.chartLevel = "rep"; render(); };
+      tr.onclick = () => { ui.drillTeam = tr.dataset.drillT; ui.drillManager = "all"; ui.drillRep = "all"; ui.chartLevel = "rep"; render(); };
     });
     el.querySelectorAll("[data-open-rep]").forEach(tr => {
       tr.onclick = () => openRepDrawer(tr.dataset.openRep);
     });
     const ca = document.getElementById("crumbAll");
-    if (ca) ca.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.chartLevel = "country"; render(); };
+    if (ca) ca.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.chartLevel = "country"; render(); };
     const cc = document.getElementById("crumbCountry");
-    if (cc) cc.onclick = () => { ui.drillTeam = "all"; ui.drillManager = "all"; ui.chartLevel = "team"; render(); };
+    if (cc) cc.onclick = () => { ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.chartLevel = "team"; render(); };
+    document.getElementById("btnDashActCsv").onclick = () => exportActivitiesCsv(sc.activities, scopeExportLabel());
     document.getElementById("btnQuickExport").onclick = exportManagerReportCsv;
   }
 
@@ -2024,7 +2065,7 @@ import {
       const pctPend = ms.given ? (ms.pending / ms.given) * 100 : 0;
       const pctAvail = ms.given ? (ms.totalFinalBalance / ms.given) * 100 : 0;
       const expanded = ui.expandedManager === m.id;
-      const myReps = state.reps.filter(r => r.managerId === m.id);
+      const myReps = state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep));
       return `
         <tr class="clickable" data-expand-m="${m.id}">
           <td><strong>${expanded ? "▾" : "▸"} ${escHtml(m.name)}</strong><div class="small muted">${escHtml(m.empId || "")}${m.designation ? ` · ${escHtml(m.designation)}` : ""}${m.hq ? ` · ${escHtml(m.hq)}` : ""}</div></td>
@@ -2066,7 +2107,10 @@ import {
                         <td class="text-right num" style="color:var(--primary)">${fmtMoney(rs.approved, r.countryId)}</td>
                         <td class="text-right num" style="color:var(--amber)">${fmtMoney(rs.pending, r.countryId)}</td>
                         <td class="text-right num fw-700" style="color:${rs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(rs.available, r.countryId)}</td>
-                        <td class="text-center"><button class="btn btn-secondary btn-sm" data-open-rep="${r.id}">View Ledger</button></td>
+                        <td class="text-center" style="white-space:nowrap;">
+                          <button class="btn btn-secondary btn-sm" data-open-rep="${r.id}">View Ledger</button>
+                          <button class="btn btn-primary btn-sm" data-export-rep="${r.id}" title="Download all activities for this delegate as Excel CSV">CSV</button>
+                        </td>
                       </tr>`;
                     }).join("")}
                   </tbody>
@@ -2090,10 +2134,15 @@ import {
             <h2 class="card-title">Overall Manager-Wise Fund Distribution &amp; Balance Report</h2>
             <div class="card-sub">${sc.managers.length} managers · Total Final Balance: <strong>${fmtMoney(sc.finalBalance, ui.drillCountry)}</strong></div>
           </div>
-          <div class="flex-center">
-            <button class="btn btn-primary btn-sm" id="btnExportCsv">
+          <div class="flex-center" style="flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" id="btnExportActCsv">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              Export Manager Report CSV
+              Export Activity Details CSV
+            </button>
+            <button class="btn btn-secondary btn-sm" id="btnPrintActReport">Print / PDF</button>
+            <button class="btn btn-secondary btn-sm" id="btnExportCsv">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Export Manager Summary CSV
             </button>
           </div>
         </div>
@@ -2123,31 +2172,270 @@ import {
     el.querySelectorAll("[data-open-rep]").forEach(btn => {
       btn.onclick = e => { e.stopPropagation(); openRepDrawer(btn.dataset.openRep); };
     });
+    el.querySelectorAll("[data-export-rep]").forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const r = getRep(btn.dataset.exportRep);
+        if (!r) return;
+        const repActs = state.activities.filter(a => a.repId === r.id);
+        exportActivitiesCsv(repActs, `${r.code}_${r.name}`);
+      };
+    });
+    document.getElementById("btnExportActCsv").onclick = () => exportActivitiesCsv(sc.activities, scopeExportLabel());
+    document.getElementById("btnPrintActReport").onclick = () => {
+      const rep = ui.drillRep !== "all" ? getRep(ui.drillRep) : null;
+      const mgr = ui.drillManager !== "all" ? getManager(ui.drillManager) : null;
+      const title = rep ? `Delegate Activity Report — ${rep.name} (${rep.code})`
+        : mgr ? `Supervisor Activity Report — ${mgr.name}`
+        : "CRM Activity Detail Report";
+      printActivityReport(sc.activities, title, scopeSubtitle());
+    };
     document.getElementById("btnExportCsv").onclick = exportManagerReportCsv;
+  }
+
+  function sanitizeFilename(s) {
+    return String(s || "report").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64) || "report";
+  }
+
+  function scopeExportLabel() {
+    if (ui.drillRep !== "all") {
+      const r = getRep(ui.drillRep);
+      if (r) return `${r.code}_${r.name}`;
+    }
+    if (ui.drillManager !== "all") {
+      const m = getManager(ui.drillManager);
+      if (m) return `Supervisor_${m.name}`;
+    }
+    if (ui.drillTeam !== "all") {
+      const t = getTeam(ui.drillTeam);
+      if (t) return t.name;
+    }
+    if (ui.drillCountry !== "all") {
+      const c = getCountry(ui.drillCountry);
+      if (c) return c.name;
+    }
+    return "all_activities";
+  }
+
+  function scopeSubtitle() {
+    const parts = [];
+    if (ui.drillCountry !== "all") parts.push(getCountry(ui.drillCountry)?.name);
+    else parts.push("All Countries");
+    if (ui.drillTeam !== "all") parts.push(getTeam(ui.drillTeam)?.name);
+    if (ui.drillManager !== "all") parts.push(`Supervisor: ${getManager(ui.drillManager)?.name}`);
+    if (ui.drillRep !== "all") {
+      const r = getRep(ui.drillRep);
+      if (r) parts.push(`Delegate: ${r.name} (${r.code})`);
+    }
+    if (ui.drillActivity !== "all") parts.push(`Activity: ${ui.drillActivity}`);
+    return parts.filter(Boolean).join(" · ");
+  }
+
+  function csvCell(v) {
+    return `"${String(v ?? "").replace(/"/g, '""')}"`;
+  }
+
+  function formatPhotoCell(val) {
+    if (!val) return "Missing";
+    if (/^https?:\/\//i.test(val)) return val;
+    return "Attached (Stored in App)";
+  }
+
+  function downloadCsvFile(lines, filename) {
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportActivitiesCsv(activities, label = "all_activities") {
+    const sorted = (activities || []).slice().sort((a, b) =>
+      String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || ""))
+    );
+    if (!sorted.length) {
+      toast("No activities found for the selected filter to export.", "warn");
+      return;
+    }
+
+    const header = [
+      "Activity ID", "Date", "Country", "Currency", "Team / Division",
+      "Supervisor / Manager", "Manager Emp ID", "Medical Rep Code", "Medical Rep Name", "Rep HQ",
+      "Activity Name", "Stakeholder Type", "Doctor / Stakeholder Name", "Amount / Value",
+      "Details / Notes", "Status", "Reviewed By", "Reviewed Date", "Rejection Reason",
+      "Bill Photo", "Activity Photo", "Rep Funds Received", "Rep Available Balance"
+    ];
+    const lines = [header.map(csvCell).join(",")];
+
+    let activeTotal = 0;
+    const statsCache = {};
+    sorted.forEach(a => {
+      const c = getCountry(a.countryId);
+      const t = getTeam(a.teamId);
+      const m = getManager(a.managerId);
+      const r = getRep(a.repId);
+      if (!statsCache[a.repId]) statsCache[a.repId] = repStats(a.repId);
+      const rs = statsCache[a.repId];
+      const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+      if (a.status !== "rejected") activeTotal += Number(a.amount || 0);
+
+      lines.push([
+        a.id,
+        a.date,
+        c?.name || "",
+        c?.currency || "",
+        t?.name || "",
+        m?.name || "",
+        m?.empId || "",
+        r?.code || "",
+        r?.name || "",
+        r?.hq || "",
+        actName,
+        a.stakeholderType || "",
+        a.stakeholderName || "",
+        Number(a.amount || 0),
+        a.notes || "",
+        String(a.status || "").toUpperCase(),
+        a.reviewedBy || "",
+        a.reviewedAt || "",
+        a.rejectReason || "",
+        formatPhotoCell(a.billPhoto),
+        formatPhotoCell(a.activityPhoto),
+        rs.received,
+        rs.available
+      ].map(csvCell).join(","));
+    });
+
+    // Summary row (Approved + Pending, excluding Rejected)
+    lines.push([
+      "TOTAL (excl. Rejected)", "", "", "", "",
+      "", "", "", `${sorted.length} activities`, "",
+      "", "", "", activeTotal,
+      "Approved + Pending total value", "", "", "", "",
+      "", "", "", ""
+    ].map(csvCell).join(","));
+
+    const filename = `pharmacrm_activities_${sanitizeFilename(label)}_${new Date().toISOString().slice(0, 10)}.csv`;
+    downloadCsvFile(lines, filename);
+    toast(`Exported ${sorted.length} activit${sorted.length === 1 ? "y" : "ies"} to ${filename}`);
+  }
+
+  function printActivityReport(activities, title, subtitle) {
+    const sorted = (activities || []).slice().sort((a, b) =>
+      String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || ""))
+    );
+    if (!sorted.length) {
+      toast("No activities found for the selected filter to print.", "warn");
+      return;
+    }
+
+    const repIds = [...new Set(sorted.map(a => a.repId))];
+    const singleRep = repIds.length === 1 ? getRep(repIds[0]) : null;
+    const refCountry = singleRep ? singleRep.countryId : (sorted[0]?.countryId || ui.drillCountry);
+    const approvedSum = sorted.filter(a => a.status === "approved").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const pendingSum = sorted.filter(a => a.status === "pending").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const rejectedSum = sorted.filter(a => a.status === "rejected").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const rs = singleRep ? repStats(singleRep.id) : null;
+
+    const rowsHtml = sorted.map(a => {
+      const m = getManager(a.managerId);
+      const r = getRep(a.repId);
+      const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+      const statusCls = a.status === "approved" ? "st-app" : a.status === "rejected" ? "st-rej" : "st-pen";
+      return `<tr>
+        <td class="num">${escHtml(a.date)}</td>
+        <td class="num">${escHtml(a.id)}</td>
+        <td>${escHtml(m?.name || "")}</td>
+        <td><strong>${escHtml(r?.name || "")}</strong><div class="sub">${escHtml(r?.code || "")}${r?.hq ? ` · ${escHtml(r.hq)}` : ""}</div></td>
+        <td><strong>${escHtml(actName)}</strong></td>
+        <td>${escHtml(a.stakeholderName || "")}<div class="sub">${escHtml(a.stakeholderType || "")}</div></td>
+        <td>${escHtml(a.notes || "")}${a.rejectReason ? `<div class="sub rej">Rejected: ${escHtml(a.rejectReason)}</div>` : ""}</td>
+        <td class="num right"><strong>${escHtml(fmtMoney(a.amount, a.countryId))}</strong></td>
+        <td><span class="badge ${statusCls}">${escHtml(String(a.status || "").toUpperCase())}</span></td>
+      </tr>`;
+    }).join("");
+
+    const kpiHtml = `
+      <div class="kpis">
+        <div class="kpi"><span>Activities</span><strong>${sorted.length}</strong></div>
+        <div class="kpi"><span>Approved Spend</span><strong>${escHtml(fmtMoney(approvedSum, refCountry))}</strong></div>
+        <div class="kpi"><span>Pending</span><strong>${escHtml(fmtMoney(pendingSum, refCountry))}</strong></div>
+        <div class="kpi"><span>Rejected</span><strong>${escHtml(fmtMoney(rejectedSum, refCountry))}</strong></div>
+        ${rs ? `<div class="kpi"><span>Funds Received</span><strong>${escHtml(fmtMoney(rs.received, refCountry))}</strong></div>
+                <div class="kpi"><span>Available Balance</span><strong>${escHtml(fmtMoney(rs.available, refCountry))}</strong></div>` : ""}
+      </div>`;
+
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escHtml(title)}</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
+        h1 { margin: 0 0 4px; font-size: 18px; color: #0b192c; }
+        .meta { color: #475569; margin-bottom: 14px; font-size: 12px; }
+        .kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+        .kpi { border: 1px solid #cbd5e1; border-left: 4px solid #0f766e; border-radius: 6px; padding: 8px 12px; min-width: 120px; }
+        .kpi span { display: block; font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+        .kpi strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 6px; text-align: left; font-size: 10px; text-transform: uppercase; color: #334155; }
+        td { border: 1px solid #e2e8f0; padding: 7px 6px; vertical-align: top; }
+        .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .right { text-align: right; }
+        .sub { color: #64748b; font-size: 10.5px; margin-top: 2px; }
+        .rej { color: #b91c1c; }
+        .badge { display: inline-block; padding: 2px 6px; border-radius: 99px; font-size: 10px; font-weight: 700; }
+        .st-app { background: #d1fae5; color: #065f46; }
+        .st-pen { background: #fef3c7; color: #92400e; }
+        .st-rej { background: #fee2e2; color: #991b1b; }
+        .foot { margin-top: 14px; font-size: 10.5px; color: #64748b; }
+        @media print { body { margin: 10px; } .no-print { display: none; } }
+      </style>
+    </head><body>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <h1>${escHtml(title)}</h1>
+          <div class="meta">${escHtml(subtitle || "PharmaCRM Expense Tracker")} · Generated ${escHtml(new Date().toLocaleString())}</div>
+        </div>
+        <button class="no-print" onclick="window.print()" style="padding:7px 14px; background:#0f766e; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">Print / Save PDF</button>
+      </div>
+      ${kpiHtml}
+      <table>
+        <thead><tr><th>Date</th><th>ID</th><th>Supervisor</th><th>Medical Rep</th><th>Activity Name</th><th>Doctor / Stakeholder</th><th>Details / Notes</th><th class="right">Value</th><th>Status</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <div class="foot">PharmaCRM Expense Tracker — Total shown: ${sorted.length} activities. Active value (Approved + Pending): <strong>${escHtml(fmtMoney(approvedSum + pendingSum, refCountry))}</strong>.</div>
+      <script>window.addEventListener("load", () => { setTimeout(() => { window.print(); }, 350); });<\/script>
+    </body></html>`;
+
+    const win = window.open("", "_blank", "width=1100,height=760");
+    if (!win) {
+      toast("Popup blocked by browser — allow popups or use Activity CSV export.", "warn");
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
   }
 
   function exportManagerReportCsv() {
     const sc = filteredScope();
     const header = ["Country", "Team", "Manager", "RepCode", "RepName", "ManagerFundGiven", "ManagerUndistributed", "RepReceived", "RepApprovedSpend", "RepPending", "RepFinalBalance"];
-    const lines = [header.join(",")];
+    const lines = [header.map(csvCell).join(",")];
     sc.managers.forEach(m => {
       const ms = managerStats(m.id);
       const c = getCountry(m.countryId)?.name || "";
       const t = getTeam(m.teamId)?.name || "";
-      state.reps.filter(r => r.managerId === m.id).forEach(r => {
+      state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep)).forEach(r => {
         const rs = repStats(r.id);
         lines.push([c, t, m.name, r.code, r.name, ms.given, ms.undistributed, rs.received, rs.approved, rs.pending, rs.available]
-          .map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
+          .map(csvCell).join(","));
       });
     });
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `pharmacrm_expense_report_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast("CSV report exported.");
+    downloadCsvFile(lines, `pharmacrm_manager_summary_${new Date().toISOString().slice(0, 10)}.csv`);
+    toast("Manager Summary CSV exported.");
   }
 
   // ==================== VIEW: MANAGER VALIDATION ====================
@@ -2163,13 +2451,16 @@ import {
 
     el.innerHTML = `
       ${renderFilterBar(true)}
-      <div class="flex-between mb-16" style="flex-wrap:wrap;">
+      <div class="flex-between mb-16" style="flex-wrap:wrap; gap:8px;">
         <div class="tabs">
           <button class="tab-btn ${ui.approvalTab === "pending" ? "active" : ""}" data-atab="pending">Pending (${counts.pending})</button>
           <button class="tab-btn ${ui.approvalTab === "approved" ? "active" : ""}" data-atab="approved">Approved (${counts.approved})</button>
           <button class="tab-btn ${ui.approvalTab === "rejected" ? "active" : ""}" data-atab="rejected">Rejected (${counts.rejected})</button>
         </div>
-        ${!canValidate ? `<span class="badge badge-pending">Viewing as Medical Rep (read-only validation status)</span>` : `<span class="small muted">Click any bill or activity photo to inspect fullscreen</span>`}
+        <div class="flex-center" style="flex-wrap:wrap;">
+          ${!canValidate ? `<span class="badge badge-pending">Viewing as Medical Rep (read-only validation status)</span>` : `<span class="small muted">Click any bill or activity photo to inspect fullscreen</span>`}
+          <button class="btn btn-primary btn-sm" id="btnApprovalsActCsv">Export Filtered Activities CSV</button>
+        </div>
       </div>
 
       ${list.length ? `<div class="approval-grid">
@@ -2226,6 +2517,8 @@ import {
     `;
 
     bindFilterBar();
+    const btnAppCsv = document.getElementById("btnApprovalsActCsv");
+    if (btnAppCsv) btnAppCsv.onclick = () => exportActivitiesCsv(sc.activities, scopeExportLabel());
     el.querySelectorAll("[data-atab]").forEach(b => { b.onclick = () => { ui.approvalTab = b.dataset.atab; render(); }; });
     el.querySelectorAll("[data-lightbox]").forEach(tile => { tile.onclick = () => openLightbox(tile.dataset.lightbox, tile.dataset.lbtitle); });
     el.querySelectorAll("[data-open-rep]").forEach(b => { b.onclick = () => openRepDrawer(b.dataset.openRep); });
@@ -2980,7 +3273,7 @@ import {
   document.querySelectorAll(".role-pill").forEach(btn => {
     btn.onclick = () => {
       ui.role = btn.dataset.role;
-      ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all";
+      ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all";
       if (ui.role === "manager") {
         ui.actorId = state.managers[0]?.id;
         ui.chartLevel = "rep";
