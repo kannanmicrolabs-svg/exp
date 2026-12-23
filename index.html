@@ -81,7 +81,26 @@
   .sidebar-foot {
     padding: 14px 16px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 11.5px; color: #94a3b8;
   }
-  .sidebar-foot .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #10b981; margin-right: 6px; }
+  .sidebar-foot .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #10b981; margin-right: 6px; vertical-align: middle; }
+  .sidebar-foot .dot.connecting { background: #f59e0b; animation: pulseDot 1.2s ease-in-out infinite; }
+  .sidebar-foot .dot.error { background: #ef4444; }
+  @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .cloud-status-btn {
+    background: transparent; border: none; color: inherit; padding: 0; font: inherit; text-align: left;
+    cursor: pointer; display: flex; align-items: center; width: 100%; gap: 2px;
+  }
+  .cloud-status-btn:hover { color: #fff; }
+  .auth-area { display: flex; align-items: center; gap: 6px; }
+  .auth-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    background: var(--primary-soft); color: var(--primary-text); border-radius: 8px;
+    font-size: 12px; font-weight: 600; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); margin-bottom: 12px;
+  }
+  .toggle-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer; }
 
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
@@ -427,7 +446,9 @@
       </button>
     </nav>
     <div class="sidebar-foot">
-      <div><span class="dot"></span>Local Model Mode (saved in browser)</div>
+      <button type="button" class="cloud-status-btn" id="sidebarFootStatus" title="Click for Firebase sync details">
+        <span class="dot connecting"></span><span>Connecting to Firebase…</span>
+      </button>
       <div style="margin-top:4px; color:#64748b;" id="sidebarMeta">4 Countries · 14 Teams · 100 Reps</div>
     </div>
   </aside>
@@ -445,12 +466,15 @@
         </div>
       </div>
       <div class="topbar-right">
-        <div class="role-switcher" title="Switch perspective to test Admin, Manager, or Medical Rep flows">
+        <div class="role-switcher" id="roleSwitcher" title="Switch perspective to test Admin, Manager, or Medical Rep flows">
           <button class="role-pill active" data-role="admin">Admin</button>
           <button class="role-pill" data-role="manager">Manager</button>
           <button class="role-pill" data-role="rep">Medical Rep</button>
         </div>
         <select class="actor-select" id="actorSelect" style="display:none;"></select>
+        <div class="auth-area" id="authArea">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignIn">Sign In</button>
+        </div>
       </div>
     </header>
 
@@ -490,11 +514,49 @@
 <!-- Toast Container -->
 <div class="toast-wrap" id="toastWrap"></div>
 
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+import {
+  getFirestore, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, getDocs, onSnapshot, writeBatch
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+import {
+  getStorage, ref as storageRef, uploadString, getDownloadURL
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
+import {
+  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "pharmacrm_expense_model_v2";
+  const STORAGE_KEY = "pharmacrm_expense_model_v3";
+  const firebaseConfig = {
+    apiKey: "AIzaSyCE4e-7q3oOmkS_g5j2mzVfI5U6YAzgxgk",
+    authDomain: "mllexpapp.firebaseapp.com",
+    projectId: "mllexpapp",
+    storageBucket: "mllexpapp.firebasestorage.app",
+    messagingSenderId: "573988836162",
+    appId: "1:573988836162:web:cee8af5ab68b8e1c3ceedb",
+    measurementId: "G-7N2Y2M3PSM"
+  };
+
+  let fbApp = null, db = null, storage = null, auth = null;
+  let cloudStatus = "connecting"; // connecting | live | error
+  let cloudError = "";
+  let authUser = null;
+  let storageHintShown = false;
+  let fbReadyForWrites = false;
+  let unsubs = [];
+
+  try {
+    fbApp = initializeApp(firebaseConfig);
+    db = getFirestore(fbApp);
+    storage = getStorage(fbApp);
+    auth = getAuth(fbApp);
+  } catch (e) {
+    cloudStatus = "error";
+    cloudError = e?.message || String(e);
+  }
 
   const DEFAULT_ACTIVITIES = [
     "STAFF MEET (Réunion de Staff)",
@@ -880,18 +942,31 @@
     return {
       countries, teams, managers, reps,
       activityTypes: [...DEFAULT_ACTIVITIES],
+      userRoles: {},
+      requireAuth: false,
       allocations, distributions, repReports, activities
     };
   }
 
   // Load or seed state
   let state = loadState();
+  function normalizeState(s) {
+    if (!s.userRoles || typeof s.userRoles !== "object") s.userRoles = {};
+    if (typeof s.requireAuth !== "boolean") s.requireAuth = false;
+    if (!Array.isArray(s.allocations)) s.allocations = [];
+    if (!Array.isArray(s.distributions)) s.distributions = [];
+    if (!Array.isArray(s.repReports)) s.repReports = [];
+    if (!Array.isArray(s.activities)) s.activities = [];
+    return s;
+  }
   function loadState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("pharmacrm_expense_model_v2");
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.countries) && Array.isArray(parsed.reps)) return parsed;
+        if (parsed && Array.isArray(parsed.countries) && Array.isArray(parsed.reps)) {
+          return normalizeState(parsed);
+        }
       }
     } catch (e) { /* ignore */ }
     const seed = buildSeedState();
@@ -900,7 +975,387 @@
   }
   function saveState(s = state) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch (e) {
-      toast("Storage full — photos kept for current session only.", "warn");
+      toast("Local cache full — synced data remains safe in Firebase.", "warn");
+    }
+  }
+
+  function nextId(prefix, existingLen) {
+    const rand = Math.random().toString(36).slice(2, 5).toUpperCase();
+    return `${prefix}-${String(existingLen + 1).padStart(3, "0")}-${rand}`;
+  }
+
+  // ==================== FIREBASE SYNC & PERSISTENCE ====================
+  function updateCloudBadge() {
+    const btn = document.getElementById("sidebarFootStatus");
+    if (!btn) return;
+    if (cloudStatus === "live") {
+      btn.innerHTML = `<span class="dot"></span><span>Firebase Live Sync (${escHtml(firebaseConfig.projectId)})</span>`;
+    } else if (cloudStatus === "error") {
+      btn.innerHTML = `<span class="dot error"></span><span>Cloud Sync Offline (click info)</span>`;
+    } else {
+      btn.innerHTML = `<span class="dot connecting"></span><span>Connecting to Firebase…</span>`;
+    }
+  }
+
+  function setCloudError(err) {
+    cloudStatus = "error";
+    const code = err?.code || "";
+    const msg = err?.message || String(err || "Unknown error");
+    cloudError = code ? `${code}: ${msg}` : msg;
+    updateCloudBadge();
+  }
+
+  function showCloudStatusModal() {
+    let body = "";
+    if (cloudStatus === "live") {
+      body = `
+        <div class="notice" style="margin-bottom:12px;">
+          <strong>Connected!</strong> All changes sync in real time with Firebase project <code>${escHtml(firebaseConfig.projectId)}</code>.
+        </div>
+        <div class="small muted" style="line-height:1.6;">
+          <div><strong>Firestore Collections:</strong> <code>config/org</code>, <code>allocations</code>, <code>distributions</code>, <code>repReports</code>, <code>activities</code></div>
+          <div><strong>Storage Bucket:</strong> <code>${escHtml(firebaseConfig.storageBucket)}</code> (auto-falls back to compressed JPEG in Firestore if Storage bucket is not enabled)</div>
+          <div><strong>Signed-in User:</strong> ${authUser ? escHtml(authUser.email) : "None (demo role switcher active)"}</div>
+        </div>
+      `;
+    } else {
+      const lower = (cloudError || "").toLowerCase();
+      let tip = "Enable <strong>Firestore Database</strong> in Firebase Console (<em>Build → Firestore Database → Create database</em>) and publish Test Mode rules while piloting.";
+      if (lower.includes("permission")) {
+        tip = "Firestore security rules are blocking read/write access. Update your rules in Firebase Console (see <code>FIREBASE_SETUP.md</code>) and reload this page.";
+      } else if (lower.includes("offline") || lower.includes("unavailable") || lower.includes("network")) {
+        tip = "Unable to reach Firebase servers right now. Check your internet connection — the app continues working locally and will sync once online.";
+      }
+      body = `
+        <div class="notice warn" style="margin-bottom:12px;">
+          <div><strong>Status:</strong> ${escHtml(cloudStatus.toUpperCase())}<br/><span>${tip}</span></div>
+        </div>
+        ${cloudError ? `<div class="small" style="background:#f1f5f9; padding:10px; border-radius:8px; font-family:monospace; word-break:break-word; margin-bottom:12px;">${escHtml(cloudError)}</div>` : ""}
+        <div class="small muted" style="line-height:1.6;">
+          1. Open <strong>console.firebase.google.com</strong> → project <strong>${escHtml(firebaseConfig.projectId)}</strong><br/>
+          2. Go to <strong>Build → Firestore Database → Create database</strong><br/>
+          3. Choose a region and start in <strong>Test mode</strong> (or paste rules from <code>FIREBASE_SETUP.md</code>)<br/>
+          4. Reload this page.
+        </div>
+      `;
+    }
+    openModal(
+      "Firebase Cloud Sync Status",
+      body,
+      `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Close</button>
+       <button class="btn btn-primary" id="btnRetryCloud">Retry Connection</button>`
+    );
+    const rb = document.getElementById("btnRetryCloud");
+    if (rb) rb.onclick = () => { closeModal(); initFirebaseSync(); };
+  }
+
+  function isUserTypingInForm() {
+    if (!["submit", "funds", "settings"].includes(ui.view)) return false;
+    const ae = document.activeElement;
+    if (!ae) return false;
+    const tag = ae.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  }
+
+  function safeCloudRender() {
+    updateGlobalChrome();
+    if (isUserTypingInForm()) return;
+    render();
+  }
+
+  function getOrgPayload(s = state) {
+    return {
+      countries: s.countries,
+      teams: s.teams,
+      managers: s.managers,
+      reps: s.reps,
+      activityTypes: s.activityTypes,
+      userRoles: s.userRoles || {},
+      requireAuth: Boolean(s.requireAuth)
+    };
+  }
+
+  async function commitChunkedWrites(ops) {
+    const CHUNK = 400;
+    for (let i = 0; i < ops.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      ops.slice(i, i + CHUNK).forEach(op => {
+        if (op.type === "set") batch.set(op.ref, op.data);
+        else if (op.type === "delete") batch.delete(op.ref);
+      });
+      await batch.commit();
+    }
+  }
+
+  async function seedFirestoreFromState(s) {
+    const ops = [{ type: "set", ref: doc(db, "config", "org"), data: getOrgPayload(s) }];
+    s.allocations.forEach(item => ops.push({ type: "set", ref: doc(db, "allocations", item.id), data: item }));
+    s.distributions.forEach(item => ops.push({ type: "set", ref: doc(db, "distributions", item.id), data: item }));
+    s.repReports.forEach(item => ops.push({ type: "set", ref: doc(db, "repReports", item.id), data: item }));
+    s.activities.forEach(item => ops.push({ type: "set", ref: doc(db, "activities", item.id), data: item }));
+    await commitChunkedWrites(ops);
+  }
+
+  function clearRealtimeListeners() {
+    unsubs.forEach(fn => { try { fn(); } catch (e) { /* ignore */ } });
+    unsubs = [];
+  }
+
+  function attachRealtimeListeners() {
+    clearRealtimeListeners();
+    const onErr = err => setCloudError(err);
+
+    unsubs.push(onSnapshot(doc(db, "config", "org"), snap => {
+      if (!snap.exists()) return;
+      const d = snap.data();
+      if (Array.isArray(d.countries)) state.countries = d.countries;
+      if (Array.isArray(d.teams)) state.teams = d.teams;
+      if (Array.isArray(d.managers)) state.managers = d.managers;
+      if (Array.isArray(d.reps)) state.reps = d.reps;
+      if (Array.isArray(d.activityTypes)) state.activityTypes = d.activityTypes;
+      if (d.userRoles && typeof d.userRoles === "object") state.userRoles = d.userRoles;
+      if (typeof d.requireAuth === "boolean") state.requireAuth = d.requireAuth;
+      applyAuthRoleBinding();
+      saveState();
+      cloudStatus = "live"; cloudError = "";
+      updateCloudBadge();
+      safeCloudRender();
+    }, onErr));
+
+    const bindCol = (colName, stateKey, sortFn) => {
+      unsubs.push(onSnapshot(collection(db, colName), snap => {
+        const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (sortFn) items.sort(sortFn);
+        state[stateKey] = items;
+        saveState();
+        cloudStatus = "live"; cloudError = "";
+        updateCloudBadge();
+        safeCloudRender();
+      }, onErr));
+    };
+
+    const byDateDesc = (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || ""));
+    bindCol("allocations", "allocations", byDateDesc);
+    bindCol("distributions", "distributions", byDateDesc);
+    bindCol("repReports", "repReports", byDateDesc);
+    bindCol("activities", "activities", byDateDesc);
+  }
+
+  async function initFirebaseSync() {
+    if (!db) {
+      updateCloudBadge();
+      return;
+    }
+    cloudStatus = "connecting";
+    cloudError = "";
+    updateCloudBadge();
+    try {
+      const orgSnap = await getDoc(doc(db, "config", "org"));
+      if (!orgSnap.exists()) {
+        await seedFirestoreFromState(state);
+      }
+      fbReadyForWrites = true;
+      cloudStatus = "live";
+      updateCloudBadge();
+      attachRealtimeListeners();
+    } catch (err) {
+      setCloudError(err);
+    }
+  }
+
+  async function persistOrgConfig() {
+    saveState();
+    if (!db || cloudStatus !== "live") return;
+    try {
+      await setDoc(doc(db, "config", "org"), getOrgPayload(state));
+    } catch (err) {
+      toast(`Cloud save failed: ${err?.message || err}`, "error");
+    }
+  }
+
+  async function persistDoc(colName, item) {
+    saveState();
+    if (!db || !fbReadyForWrites) return;
+    try {
+      await setDoc(doc(db, colName, item.id), item);
+    } catch (err) {
+      toast(`Saved locally, cloud sync failed: ${err?.message || err}`, "warn");
+    }
+  }
+
+  const persistAllocation = item => persistDoc("allocations", item);
+  const persistDistribution = item => persistDoc("distributions", item);
+  const persistRepReport = item => persistDoc("repReports", item);
+  const persistActivity = item => persistDoc("activities", item);
+
+  async function resetAllData() {
+    localStorage.removeItem(STORAGE_KEY);
+    const fresh = buildSeedState();
+    fresh.userRoles = state.userRoles || {};
+    fresh.requireAuth = state.requireAuth || false;
+    state = fresh;
+    saveState();
+    ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillActivity = "all";
+
+    if (db && cloudStatus === "live") {
+      try {
+        const ops = [];
+        for (const colName of ["allocations", "distributions", "repReports", "activities"]) {
+          const snap = await getDocs(collection(db, colName));
+          snap.docs.forEach(d => ops.push({ type: "delete", ref: d.ref }));
+        }
+        await commitChunkedWrites(ops);
+        await seedFirestoreFromState(state);
+        toast("Cloud & local data reset to clean demo state.");
+      } catch (err) {
+        toast(`Local reset done; cloud reset failed: ${err?.message || err}`, "warn");
+      }
+    } else {
+      toast("Model reset to fresh demo data.");
+    }
+    render();
+  }
+
+  // ==================== AUTH ROLE BINDING ====================
+  function getMappedRoleForUser(user) {
+    if (!user || !user.email) return null;
+    const key = user.email.trim().toLowerCase();
+    return state.userRoles?.[key] || null;
+  }
+
+  function applyAuthRoleBinding() {
+    if (!authUser) return;
+    const mapping = getMappedRoleForUser(authUser);
+    if (mapping) {
+      ui.role = mapping.role;
+      ui.actorId = mapping.role === "admin" ? null : (mapping.actorId || null);
+      if (ui.role === "manager" && ui.chartLevel === "country") ui.chartLevel = "rep";
+      if (ui.role === "rep" && !["submit", "funds", "approvals", "dashboard"].includes(ui.view)) ui.view = "submit";
+    } else if (Object.keys(state.userRoles || {}).length === 0) {
+      // First signed-in owner defaults to admin until roles are configured
+      ui.role = "admin";
+      ui.actorId = null;
+    }
+  }
+
+  function isAccessBlockedByAuth() {
+    if (!state.requireAuth) return false;
+    if (!authUser) return "signin";
+    const mapping = getMappedRoleForUser(authUser);
+    if (!mapping && Object.keys(state.userRoles || {}).length > 0) return "unmapped";
+    return false;
+  }
+
+  function openSignInModal() {
+    openModal(
+      "Sign In — Firebase Auth",
+      `<form id="formFbSignIn">
+        <div class="notice" style="margin-bottom:12px;">
+          Sign in with your assigned company email and password (managed in Firebase Console → Authentication).
+        </div>
+        <div class="form-field" style="margin-bottom:12px;">
+          <label>Email Address <span class="req">*</span></label>
+          <input type="email" id="authEmailInput" required placeholder="name@company.com" autocomplete="username" />
+        </div>
+        <div class="form-field">
+          <label>Password <span class="req">*</span></label>
+          <input type="password" id="authPassInput" required placeholder="Enter password" autocomplete="current-password" />
+        </div>
+        <div id="authErrMsg" class="small" style="color:var(--rose); margin-top:10px; display:none;"></div>
+      </form>`,
+      `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+       <button type="button" class="btn btn-primary" id="btnDoSignIn">Sign In</button>`
+    );
+
+    const doLogin = async () => {
+      const email = document.getElementById("authEmailInput").value.trim();
+      const pass = document.getElementById("authPassInput").value;
+      const errEl = document.getElementById("authErrMsg");
+      const btn = document.getElementById("btnDoSignIn");
+      errEl.style.display = "none";
+      if (!email || !pass) {
+        errEl.textContent = "Please enter both email and password.";
+        errEl.style.display = "block";
+        return;
+      }
+      if (!auth) {
+        errEl.textContent = "Firebase Auth could not initialize.";
+        errEl.style.display = "block";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "Signing in…";
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+        closeModal();
+        toast(`Signed in as ${email}`);
+      } catch (err) {
+        errEl.textContent = err?.message || "Sign-in failed.";
+        errEl.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Sign In";
+      }
+    };
+
+    document.getElementById("btnDoSignIn").onclick = doLogin;
+    document.getElementById("formFbSignIn").onsubmit = e => { e.preventDefault(); doLogin(); };
+  }
+
+  // ==================== IMAGE COMPRESSION & STORAGE UPLOAD ====================
+  function compressImageFile(file, maxDim = 1000, quality = 0.72) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error("No file selected"));
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read file"));
+      reader.onload = ev => {
+        const rawUrl = ev.target.result;
+        if (file.type === "image/svg+xml" || !file.type.startsWith("image/")) {
+          return resolve(rawUrl);
+        }
+        const img = new Image();
+        img.onerror = () => resolve(rawUrl);
+        img.onload = () => {
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          try {
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          } catch (e) {
+            resolve(rawUrl);
+          }
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadProofPhoto(dataUrl, path) {
+    if (!dataUrl) return "";
+    // Inline mock SVG previews stay as data URLs
+    if (dataUrl.startsWith("data:image/svg+xml")) return dataUrl;
+    if (!storage || cloudStatus !== "live") return dataUrl;
+    try {
+      const refObj = storageRef(storage, path);
+      const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("Storage upload timed out")), 8000));
+      await Promise.race([uploadString(refObj, dataUrl, "data_url"), timeout]);
+      return await Promise.race([getDownloadURL(refObj), timeout]);
+    } catch (err) {
+      if (!storageHintShown) {
+        storageHintShown = true;
+        toast("Firebase Storage unavailable — saving compressed photo in Firestore instead.", "warn");
+      }
+      return dataUrl;
     }
   }
 
@@ -1043,11 +1498,31 @@
       btn.classList.toggle("active", btn.dataset.role === ui.role);
     });
 
+    const roleSwitcher = document.getElementById("roleSwitcher");
     const sel = document.getElementById("actorSelect");
+    const authArea = document.getElementById("authArea");
+    const userMapping = getMappedRoleForUser(authUser);
+
+    if (authArea) {
+      if (authUser) {
+        authArea.innerHTML = `<span class="auth-chip" title="${escHtml(authUser.email)}">${escHtml(authUser.email)}</span><button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignOut">Sign Out</button>`;
+        document.getElementById("btnAuthSignOut").onclick = async () => {
+          try { await signOut(auth); toast("Signed out."); } catch (e) { toast(e?.message || "Sign out failed.", "error"); }
+        };
+      } else {
+        authArea.innerHTML = `<button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignIn">Sign In</button>`;
+        document.getElementById("btnAuthSignIn").onclick = openSignInModal;
+      }
+    }
+
+    const roleLocked = Boolean(authUser && (userMapping || state.requireAuth));
+    if (roleSwitcher) roleSwitcher.style.display = roleLocked ? "none" : "flex";
+
     if (ui.role === "admin") {
       sel.style.display = "none";
     } else if (ui.role === "manager") {
       sel.style.display = "inline-block";
+      sel.disabled = roleLocked;
       if (!ui.actorId || !getManager(ui.actorId)) ui.actorId = state.managers[0]?.id;
       sel.innerHTML = state.managers.map(m => {
         const c = getCountry(m.countryId);
@@ -1056,6 +1531,7 @@
       }).join("");
     } else {
       sel.style.display = "inline-block";
+      sel.disabled = roleLocked;
       if (!ui.actorId || !getRep(ui.actorId)) ui.actorId = state.reps[0]?.id;
       sel.innerHTML = state.reps.map(r => {
         const t = getTeam(r.teamId);
@@ -1754,13 +2230,13 @@
     el.querySelectorAll("[data-lightbox]").forEach(tile => { tile.onclick = () => openLightbox(tile.dataset.lightbox, tile.dataset.lbtitle); });
     el.querySelectorAll("[data-open-rep]").forEach(b => { b.onclick = () => openRepDrawer(b.dataset.openRep); });
     el.querySelectorAll("[data-approve]").forEach(b => {
-      b.onclick = () => {
+      b.onclick = async () => {
         const a = state.activities.find(x => x.id === b.dataset.approve);
         if (!a) return;
         a.status = "approved";
-        a.reviewedBy = ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin / " + (getManager(a.managerId)?.name || "Manager");
+        a.reviewedBy = authUser?.email || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin / " + (getManager(a.managerId)?.name || "Manager"));
         a.reviewedAt = new Date().toISOString().slice(0, 10);
-        saveState();
+        await persistActivity(a);
         toast(`${a.id} approved! Deduction finalized.`);
         render();
       };
@@ -1779,14 +2255,14 @@
           `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
            <button class="btn btn-rose" id="confirmRejectBtn">Confirm Reject &amp; Refund</button>`
         );
-        document.getElementById("confirmRejectBtn").onclick = () => {
+        document.getElementById("confirmRejectBtn").onclick = async () => {
           const reason = document.getElementById("rejReasonInput").value.trim();
           if (!reason) return toast("Please enter a rejection reason.", "error");
           a.status = "rejected";
           a.rejectReason = reason;
-          a.reviewedBy = ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin";
+          a.reviewedBy = authUser?.email || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin");
           a.reviewedAt = new Date().toISOString().slice(0, 10);
-          saveState();
+          await persistActivity(a);
           closeModal();
           toast(`${a.id} rejected and balance refunded.`, "warn");
           render();
@@ -1938,24 +2414,25 @@
 
     el.querySelectorAll("[data-ftab]").forEach(b => { b.onclick = () => { ui.fundTab = b.dataset.ftab; render(); }; });
 
-    document.getElementById("formAlloc").onsubmit = e => {
+    document.getElementById("formAlloc").onsubmit = async e => {
       e.preventDefault();
       const mid = document.getElementById("allocMgr").value;
       const amt = Number(document.getElementById("allocAmt").value);
       const m = getManager(mid);
       if (!m || amt <= 0) return;
-      state.allocations.unshift({
-        id: `AL-${String(state.allocations.length + 1).padStart(3, "0")}`,
+      const item = {
+        id: nextId("AL", state.allocations.length),
         date: document.getElementById("allocDate").value,
         countryId: m.countryId, teamId: m.teamId, managerId: m.id,
         amount: amt, note: document.getElementById("allocNote").value.trim() || "Budget allocation"
-      });
-      saveState();
+      };
+      state.allocations.unshift(item);
+      await persistAllocation(item);
       toast(`Allocated ${fmtMoney(amt, m.countryId)} to ${m.name}.`);
       render();
     };
 
-    document.getElementById("formDist").onsubmit = e => {
+    document.getElementById("formDist").onsubmit = async e => {
       e.preventDefault();
       const rid = document.getElementById("distRep").value;
       const amt = Number(document.getElementById("distAmt").value);
@@ -1965,32 +2442,34 @@
       if (amt > ms.undistributed) {
         return toast(`Exceeds manager's undistributed pool (${fmtMoney(ms.undistributed, r.countryId)}). Allocate more first.`, "error");
       }
-      state.distributions.unshift({
-        id: `DS-${String(state.distributions.length + 1).padStart(3, "0")}`,
+      const item = {
+        id: nextId("DS", state.distributions.length),
         date: document.getElementById("distDate").value,
         countryId: r.countryId, teamId: r.teamId, managerId: r.managerId, repId: r.id,
         amount: amt, note: document.getElementById("distNote").value.trim() || "CRM advance distribution"
-      });
-      saveState();
+      };
+      state.distributions.unshift(item);
+      await persistDistribution(item);
       toast(`Distributed ${fmtMoney(amt, r.countryId)} to ${r.name}.`);
       render();
     };
 
-    document.getElementById("formRepReport").onsubmit = e => {
+    document.getElementById("formRepReport").onsubmit = async e => {
       e.preventDefault();
       const rid = document.getElementById("rrRep").value;
       const amt = Number(document.getElementById("rrAmt").value);
       const r = getRep(rid);
       if (!r || amt <= 0) return;
-      state.repReports.unshift({
-        id: `FR-${String(state.repReports.length + 1).padStart(3, "0")}`,
+      const item = {
+        id: nextId("FR", state.repReports.length),
         date: document.getElementById("rrDate").value,
         countryId: r.countryId, teamId: r.teamId, managerId: r.managerId, repId: r.id,
         amount: amt,
         reference: document.getElementById("rrRef").value.trim() || `REF-${Date.now().toString().slice(-5)}`,
         note: "Confirmed funds received by delegate"
-      });
-      saveState();
+      };
+      state.repReports.unshift(item);
+      await persistRepReport(item);
       toast(`Logged ${fmtMoney(amt, r.countryId)} funds received for ${r.name}.`);
       render();
     };
@@ -2144,11 +2623,19 @@
       document.getElementById("otherActWrap").style.display = subActivity.value.toLowerCase().startsWith("other") ? "flex" : "none";
     };
 
-    // File pickers
+    // File pickers (compressed client-side before upload / storage)
     document.getElementById("btnPickBill").onclick = () => document.getElementById("billFile").click();
     document.getElementById("btnPickAct").onclick = () => document.getElementById("actFile").click();
-    document.getElementById("billFile").onchange = e => readImageFile(e.target.files[0], url => { draftBillPhoto = url; renderSubmit(el); });
-    document.getElementById("actFile").onchange = e => readImageFile(e.target.files[0], url => { draftActivityPhoto = url; renderSubmit(el); });
+    document.getElementById("billFile").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { draftBillPhoto = await compressImageFile(f); renderSubmit(el); }
+      catch (err) { toast("Could not load bill image.", "error"); }
+    };
+    document.getElementById("actFile").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { draftActivityPhoto = await compressImageFile(f); renderSubmit(el); }
+      catch (err) { toast("Could not load activity image.", "error"); }
+    };
 
     document.getElementById("btnSampleBill").onclick = () => {
       const r = getRep(subRep.value);
@@ -2166,8 +2653,9 @@
     const ap = document.getElementById("actPrev");
     if (ap) ap.onclick = () => openLightbox(draftActivityPhoto, "Activity Photo Preview");
 
-    document.getElementById("formSubmitAct").onsubmit = e => {
+    document.getElementById("formSubmitAct").onsubmit = async e => {
       e.preventDefault();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
       const r = getRep(subRep.value);
       const amt = Number(subAmount.value);
       const actType = subActivity.value;
@@ -2184,8 +2672,16 @@
       if (amt > rstat.available) {
         return toast(`Insufficient balance (${fmtMoney(rstat.available, r.countryId)} available). Report more funds received first.`, "error");
       }
+      const actId = nextId("ACT", state.activities.length);
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Uploading & Saving…"; }
+      const c = getCountry(r.countryId);
+      const basePath = `proofs/${(c?.code || r.countryId).toLowerCase()}/${r.teamId}/${r.code || r.id}/${actId}`;
+      const [billUrl, actUrl] = await Promise.all([
+        uploadProofPhoto(draftBillPhoto, `${basePath}/bill.jpg`),
+        uploadProofPhoto(draftActivityPhoto, `${basePath}/activity.jpg`)
+      ]);
       const newAct = {
-        id: `ACT-${1001 + state.activities.length}`,
+        id: actId,
         date: document.getElementById("subDate").value,
         countryId: r.countryId, teamId: r.teamId, managerId: r.managerId, repId: r.id,
         activityType: actType,
@@ -2194,8 +2690,8 @@
         stakeholderName: document.getElementById("subStName").value.trim(),
         amount: amt,
         notes: document.getElementById("subNotes").value.trim() || `${actType} submitted with photo proofs.`,
-        billPhoto: draftBillPhoto,
-        activityPhoto: draftActivityPhoto,
+        billPhoto: billUrl,
+        activityPhoto: actUrl,
         status: "pending",
         rejectReason: "",
         reviewedBy: "",
@@ -2204,18 +2700,11 @@
       state.activities.unshift(newAct);
       draftBillPhoto = null;
       draftActivityPhoto = null;
-      saveState();
+      await persistActivity(newAct);
       updateGlobalChrome();
       toast(`Submitted ${newAct.id}! ${fmtMoney(amt, r.countryId)} auto-deducted (pending manager approval).`);
       render();
     };
-  }
-
-  function readImageFile(file, cb) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = e => cb(e.target.result);
-    reader.readAsDataURL(file);
   }
 
   // ==================== VIEW: SETTINGS ====================
@@ -2278,9 +2767,48 @@
         </form>
       </div>
 
+      <div class="card mb-16">
+        <div class="card-header">
+          <div><h2 class="card-title">User Accounts &amp; Role Access (Firebase Auth)</h2><div class="card-sub">Map Firebase Auth emails to Admin, Manager, or Medical Rep roles</div></div>
+          <span class="badge ${state.requireAuth ? "badge-approved" : "badge-slate"}">${state.requireAuth ? "Sign-In Required" : "Demo Switcher Open"}</span>
+        </div>
+        <div class="card-body">
+          <label class="toggle-row">
+            <div>
+              <strong>Require Sign-In for all users</strong>
+              <div class="small muted">When ON, visitors must sign in with Firebase Auth and are locked to their assigned role below.</div>
+            </div>
+            <input type="checkbox" id="chkRequireAuth" ${state.requireAuth ? "checked" : ""} />
+          </label>
+          <form id="formAddUserRole" class="form-grid" style="grid-template-columns: 1.4fr 0.8fr 1.2fr auto; align-items:end; margin-bottom:14px;">
+            <div class="form-field"><label>Email (Firebase Auth user)</label><input type="email" id="urEmail" placeholder="rep@company.com" required /></div>
+            <div class="form-field"><label>Role</label>
+              <select id="urRole">
+                <option value="admin">Admin</option>
+                <option value="manager">Manager</option>
+                <option value="rep">Medical Rep</option>
+              </select>
+            </div>
+            <div class="form-field" id="urActorWrap" style="display:none;"><label>Assigned Person</label><select id="urActor"></select></div>
+            <button class="btn btn-primary btn-sm" type="submit" style="height:38px;">Save Role</button>
+          </form>
+          <div style="max-height:220px; overflow-y:auto;">
+            ${Object.entries(state.userRoles || {}).length ? Object.entries(state.userRoles).map(([email, info]) => {
+              const who = info.role === "manager" ? (getManager(info.actorId)?.name || info.actorId)
+                        : info.role === "rep" ? (getRep(info.actorId)?.name || info.actorId)
+                        : "All Countries";
+              return `<div class="activity-item">
+                <div><strong>${escHtml(email)}</strong> <span class="badge badge-teal">${escHtml(info.role)}</span> <span class="small muted">${escHtml(who)}</span></div>
+                <button class="btn btn-ghost btn-sm" data-del-role="${escHtml(email)}" style="color:var(--rose)">Remove</button>
+              </div>`;
+            }).join("") : `<div class="small muted">No email role mappings yet. Create users in Firebase Console → Authentication, then map their emails here.</div>`}
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header">
-          <div><h2 class="card-title">Demo Data Management</h2><div class="card-sub">All changes persist in your browser's localStorage</div></div>
+          <div><h2 class="card-title">Demo Data Management</h2><div class="card-sub">Changes sync live to Firebase (${escHtml(firebaseConfig.projectId)}) &amp; cache in browser</div></div>
           <button class="btn btn-rose btn-sm" id="btnResetAll">Reset Model to Clean Demo Data</button>
         </div>
         <div class="card-body small muted">
@@ -2290,40 +2818,40 @@
     `;
 
     el.querySelectorAll("[data-save-c]").forEach(btn => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
         const cid = btn.dataset.saveC;
         const c = getCountry(cid);
         c.name = el.querySelector(`[data-cname="${cid}"]`).value.trim() || c.name;
         c.currency = el.querySelector(`[data-ccur="${cid}"]`).value;
-        saveState();
+        await persistOrgConfig();
         toast(`Updated ${c.name} (${c.currency}).`);
         render();
       };
     });
 
-    document.getElementById("formAddActType").onsubmit = e => {
+    document.getElementById("formAddActType").onsubmit = async e => {
       e.preventDefault();
       const v = document.getElementById("newActInput").value.trim();
       if (!v) return;
       if (state.activityTypes.includes(v)) return toast("Activity already exists.", "warn");
       state.activityTypes.splice(Math.max(0, state.activityTypes.length - 1), 0, v);
-      saveState();
+      await persistOrgConfig();
       toast(`Added activity: ${v}`);
       render();
     };
 
     el.querySelectorAll("[data-del-act]").forEach(btn => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
         const idx = Number(btn.dataset.delAct);
         if (state.activityTypes.length <= 1) return toast("At least one activity is required.", "error");
         const removed = state.activityTypes.splice(idx, 1)[0];
-        saveState();
+        await persistOrgConfig();
         toast(`Removed: ${removed}`);
         render();
       };
     });
 
-    document.getElementById("formAddTeam").onsubmit = e => {
+    document.getElementById("formAddTeam").onsubmit = async e => {
       e.preventDefault();
       const cid = document.getElementById("ntCountry").value;
       const tname = document.getElementById("ntName").value.trim();
@@ -2332,17 +2860,74 @@
       const mid = `m${Date.now().toString(36)}`;
       state.teams.push({ id: tid, countryId: cid, name: tname, managerId: mid });
       state.managers.push({ id: mid, countryId: cid, teamId: tid, name: mname });
-      saveState();
+      await persistOrgConfig();
       toast(`Created "${tname}" managed by ${mname}.`);
       render();
     };
 
-    document.getElementById("btnResetAll").onclick = () => {
-      localStorage.removeItem(STORAGE_KEY);
-      state = buildSeedState();
-      ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillActivity = "all";
-      toast("Model reset to fresh 100-rep demo data.");
+    const urRole = document.getElementById("urRole");
+    const urActorWrap = document.getElementById("urActorWrap");
+    const urActor = document.getElementById("urActor");
+    const syncUrActor = () => {
+      if (urRole.value === "admin") {
+        urActorWrap.style.display = "none";
+      } else if (urRole.value === "manager") {
+        urActorWrap.style.display = "flex";
+        urActor.innerHTML = state.managers.map(m => `<option value="${m.id}">${escHtml(m.name)} (${escHtml(getTeam(m.teamId)?.name)})</option>`).join("");
+      } else {
+        urActorWrap.style.display = "flex";
+        urActor.innerHTML = state.reps.map(r => `<option value="${r.id}">${escHtml(r.code)} — ${escHtml(r.name)}</option>`).join("");
+      }
+    };
+    urRole.onchange = syncUrActor;
+
+    document.getElementById("chkRequireAuth").onchange = async e => {
+      if (e.target.checked && !authUser && Object.keys(state.userRoles || {}).length > 0) {
+        e.target.checked = false;
+        return toast("Sign in as Admin first before requiring Sign-In for everyone.", "warn");
+      }
+      state.requireAuth = e.target.checked;
+      await persistOrgConfig();
+      toast(state.requireAuth ? "Sign-In is now required for all users." : "Demo role switcher re-enabled.");
       render();
+    };
+
+    document.getElementById("formAddUserRole").onsubmit = async e => {
+      e.preventDefault();
+      const email = document.getElementById("urEmail").value.trim().toLowerCase();
+      const role = urRole.value;
+      const actorId = role === "admin" ? null : urActor.value;
+      if (!email) return;
+      state.userRoles[email] = { role, actorId };
+      applyAuthRoleBinding();
+      await persistOrgConfig();
+      toast(`Mapped ${email} as ${role}.`);
+      render();
+    };
+
+    el.querySelectorAll("[data-del-role]").forEach(btn => {
+      btn.onclick = async () => {
+        const email = btn.dataset.delRole;
+        delete state.userRoles[email];
+        await persistOrgConfig();
+        toast(`Removed role mapping for ${email}.`);
+        render();
+      };
+    });
+
+    document.getElementById("btnResetAll").onclick = () => {
+      openModal(
+        "Reset All Data to Demo Seed?",
+        `<div class="notice danger">
+          <strong>Warning:</strong> This replaces ${cloudStatus === "live" ? "all <strong>live Firebase Cloud</strong> data and local cache" : "your local browser data"} with the initial Cameroon A2P demo dataset. Any submitted activities or allocations will be deleted.
+        </div>`,
+        `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+         <button class="btn btn-rose" id="confirmResetAllBtn">Yes, Reset Everything</button>`
+      );
+      document.getElementById("confirmResetAllBtn").onclick = async () => {
+        closeModal();
+        await resetAllData();
+      };
     };
   }
 
@@ -2350,6 +2935,32 @@
   function render() {
     updateGlobalChrome();
     const container = document.getElementById("viewContainer");
+    const blocked = isAccessBlockedByAuth();
+    if (blocked === "signin") {
+      container.innerHTML = `
+        <div class="card" style="max-width:460px; margin:48px auto; text-align:center;">
+          <div class="card-body" style="padding:32px 24px;">
+            <div class="brand-icon" style="margin:0 auto 14px; width:48px; height:48px; font-size:20px;">Px</div>
+            <h2 style="margin:0 0 8px;">Sign In Required</h2>
+            <p class="small muted" style="margin:0 0 20px;">This PharmaCRM Expense workspace requires your company Firebase Auth account.</p>
+            <button class="btn btn-primary" id="btnGateSignIn">Sign In with Email &amp; Password</button>
+          </div>
+        </div>`;
+      document.getElementById("btnGateSignIn").onclick = openSignInModal;
+      return;
+    }
+    if (blocked === "unmapped") {
+      container.innerHTML = `
+        <div class="card" style="max-width:500px; margin:48px auto; text-align:center;">
+          <div class="card-body" style="padding:32px 24px;">
+            <h2 style="margin:0 0 8px;">Account Pending Role Assignment</h2>
+            <p class="small muted" style="margin:0 0 18px;">You are signed in as <strong>${escHtml(authUser?.email)}</strong>, but an Admin has not mapped your email to an Admin, Manager, or Medical Rep role yet.</p>
+            <button class="btn btn-secondary" id="btnGateSignOut">Sign Out</button>
+          </div>
+        </div>`;
+      document.getElementById("btnGateSignOut").onclick = () => signOut(auth);
+      return;
+    }
     if (ui.view === "dashboard") renderDashboard(container);
     else if (ui.view === "reports") renderReports(container);
     else if (ui.view === "approvals") renderApprovals(container);
@@ -2395,7 +3006,20 @@
   document.getElementById("drawerClose").onclick = () => document.getElementById("drawerBackdrop").classList.remove("open");
   document.getElementById("drawerBackdrop").onclick = e => { if (e.target.id === "drawerBackdrop") document.getElementById("drawerBackdrop").classList.remove("open"); };
 
+  document.getElementById("sidebarFootStatus").onclick = showCloudStatusModal;
+  const initSignInBtn = document.getElementById("btnAuthSignIn");
+  if (initSignInBtn) initSignInBtn.onclick = openSignInModal;
+
+  if (auth) {
+    onAuthStateChanged(auth, user => {
+      authUser = user || null;
+      applyAuthRoleBinding();
+      render();
+    });
+  }
+
   render();
+  initFirebaseSync();
 })();
 </script>
 </body>
