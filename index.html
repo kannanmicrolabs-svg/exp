@@ -264,13 +264,34 @@
   }
 
   /* Activity Breakdown Bars */
-  .act-bar-row { margin-bottom: 11px; }
+  .act-bar-row { margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; transition: all 0.15s; }
   .act-bar-row:last-child { margin-bottom: 0; }
+  .act-bar-row.clickable { cursor: pointer; }
+  .act-bar-row.clickable:hover { background: #f0fdfa; border-color: #99f6e4; }
+  .act-bar-row.clickable:hover .act-bar-name { color: var(--primary); }
   .act-bar-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; gap: 8px; }
   .act-bar-name { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .act-bar-val { font-weight: 700; color: var(--text-muted); white-space: nowrap; }
   .act-track { height: 7px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
   .act-fill { height: 100%; background: linear-gradient(90deg, #0f766e, #14b8a6); border-radius: 99px; }
+
+  /* Rep Report Groups (Modals) */
+  .rep-report-group { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 14px; background: var(--surface); }
+  .rep-report-head {
+    background: var(--surface-2); padding: 12px 14px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .rep-report-act { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .rep-report-act:last-child { border-bottom: none; }
+  .detail-meta-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px; margin-bottom: 14px;
+  }
+  .detail-meta-grid .dm-label { font-size: 10.5px; text-transform: uppercase; color: var(--text-subtle); font-weight: 700; letter-spacing: 0.03em; }
+  .detail-meta-grid .dm-val { font-size: 13px; font-weight: 600; color: var(--text); margin-top: 2px; }
+  .clickable-title { cursor: pointer; transition: color 0.15s; }
+  .clickable-title:hover { color: var(--primary); text-decoration: underline; }
+  @media (max-width: 720px) { .detail-meta-grid { grid-template-columns: 1fr 1fr; } }
 
   /* Forms */
   .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -345,6 +366,7 @@
     background: var(--surface); border-radius: 14px; max-width: 720px; width: 100%; max-height: 90vh;
     overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow-lg);
   }
+  .modal.modal-wide { max-width: 960px; }
   .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
   .modal-head h3 { margin: 0; font-size: 16px; }
   .modal-body { padding: 18px 20px; overflow-y: auto; }
@@ -1568,22 +1590,267 @@ import {
   }
 
   // Modal helper
-  function openModal(title, bodyHtml, footHtml = "") {
+  function openModal(title, bodyHtml, footHtml = "", wide = false) {
     document.getElementById("modalTitle").textContent = title;
     document.getElementById("modalBody").innerHTML = bodyHtml;
     document.getElementById("modalFoot").innerHTML = footHtml;
+    document.getElementById("modalBox").classList.toggle("modal-wide", Boolean(wide));
     document.getElementById("modalBackdrop").classList.add("open");
   }
   function closeModal() {
     document.getElementById("modalBackdrop").classList.remove("open");
+    document.getElementById("modalBox").classList.remove("modal-wide");
   }
 
   function openLightbox(src, title) {
     openModal(
       title,
       `<img class="lightbox-img" src="${src}" alt="${escHtml(title)}" />`,
-      `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Close</button>`
+      `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Close</button>`,
+      false
     );
+  }
+
+  // Complete Activity Report Modal — grouped by each Medical Rep (with photos & balances)
+  function openActivityTypeReportModal(activityType, activities) {
+    const sorted = (activities || []).slice().sort((a, b) =>
+      String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || ""))
+    );
+    if (!sorted.length) {
+      return toast(`No records found for ${activityType}.`, "warn");
+    }
+
+    const approvedSum = sorted.filter(a => a.status === "approved").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const pendingSum = sorted.filter(a => a.status === "pending").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const rejectedCount = sorted.filter(a => a.status === "rejected").length;
+    const refCountry = sorted[0]?.countryId || ui.drillCountry;
+
+    // Group by rep
+    const byRep = new Map();
+    sorted.forEach(a => {
+      if (!byRep.has(a.repId)) byRep.set(a.repId, { repId: a.repId, acts: [], totalActive: 0 });
+      const g = byRep.get(a.repId);
+      g.acts.push(a);
+      if (a.status !== "rejected") g.totalActive += Number(a.amount || 0);
+    });
+    const repGroups = [...byRep.values()].sort((a, b) => b.totalActive - a.totalActive);
+
+    const groupsHtml = repGroups.map(g => {
+      const r = getRep(g.repId);
+      const c = r ? getCountry(r.countryId) : null;
+      const t = r ? getTeam(r.teamId) : null;
+      const m = r ? getManager(r.managerId) : null;
+      const rs = repStats(g.repId);
+      return `
+        <div class="rep-report-group">
+          <div class="rep-report-head">
+            <div>
+              <div style="font-size:14.5px; font-weight:700;">
+                ${escHtml(r?.name || g.repId)} <span class="badge badge-slate num">${escHtml(r?.code || "")}</span>
+                ${r?.hq ? `<span class="small muted" style="font-weight:500;">· HQ: ${escHtml(r.hq)}</span>` : ""}
+              </div>
+              <div class="small muted">${escHtml(c?.name || "")} · ${escHtml(t?.name || "")} · Supervisor: <strong>${escHtml(m?.name || "")}</strong></div>
+              <div class="small" style="margin-top:4px;">
+                Funds Received: <strong class="num">${fmtMoney(rs.received, r?.countryId)}</strong> ·
+                Available Balance: <strong class="num" style="color:${rs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(rs.available, r?.countryId)}</strong> ·
+                This Activity: <strong class="num" style="color:var(--primary)">${fmtMoney(g.totalActive, r?.countryId)} (${g.acts.length})</strong>
+              </div>
+            </div>
+            <div class="flex-center" style="flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" data-modal-rep-ledger="${g.repId}">Full Rep Ledger</button>
+              <button class="btn btn-primary btn-sm" data-modal-rep-print="${g.repId}">Print Rep (with Photos)</button>
+            </div>
+          </div>
+          ${g.acts.map(a => {
+            const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+            return `
+            <div class="rep-report-act">
+              <div class="flex-between" style="flex-wrap:wrap; gap:8px;">
+                <div>
+                  <div class="flex-center" style="flex-wrap:wrap;">
+                    <span class="badge badge-${a.status}">${a.status.toUpperCase()}</span>
+                    <span class="badge badge-slate num">${escHtml(a.id)}</span>
+                    <span class="small muted num">${escHtml(a.date)}</span>
+                    <strong class="clickable-title" data-modal-open-act="${a.id}">${escHtml(actLabel)}</strong>
+                  </div>
+                  <div class="small" style="margin-top:5px;"><strong>${escHtml(a.stakeholderType)}:</strong> ${escHtml(a.stakeholderName)}</div>
+                  <div class="small muted" style="margin-top:2px;">${escHtml(a.notes)}</div>
+                  ${a.status !== "pending" ? `<div class="small muted" style="margin-top:3px;">Reviewed by <strong>${escHtml(a.reviewedBy || m?.name || "")}</strong> on ${escHtml(a.reviewedAt || "")}</div>` : ""}
+                  ${a.rejectReason ? `<div class="notice danger" style="margin:6px 0 0; padding:6px 10px;"><strong>Rejected:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
+                </div>
+                <div style="text-align:right;">
+                  <div class="fw-700 num" style="font-size:16px;">${fmtMoney(a.amount, a.countryId)}</div>
+                  <button class="btn btn-ghost btn-sm" data-modal-open-act="${a.id}" style="margin-top:4px; color:var(--primary);">View / Print Activity</button>
+                </div>
+              </div>
+              <div class="photo-pair" style="margin-top:10px; max-width:560px;">
+                <div class="photo-tile" data-modal-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill / Receipt — ${escHtml(a.id)} (${escHtml(r?.name || "")})">
+                  <img src="${a.billPhoto}" alt="Bill photo" style="height:110px;" />
+                  <div class="photo-caption">BILL / RECEIPT PHOTO</div>
+                </div>
+                <div class="photo-tile" data-modal-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(actLabel)} (${escHtml(r?.name || "")})">
+                  <img src="${a.activityPhoto}" alt="Activity photo" style="height:110px;" />
+                  <div class="photo-caption">ACTIVITY PHOTO PROOF</div>
+                </div>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>`;
+    }).join("");
+
+    const bodyHtml = `
+      <div class="balance-strip" style="grid-template-columns:repeat(4, minmax(0, 1fr)); margin-bottom:14px;">
+        <div class="bal-item"><span>Total Activities</span><strong class="num">${sorted.length}</strong></div>
+        <div class="bal-item"><span>Unique Reps</span><strong class="num">${repGroups.length}</strong></div>
+        <div class="bal-item"><span>Approved Spend</span><strong class="num">${fmtMoney(approvedSum, refCountry)}</strong></div>
+        <div class="bal-item"><span>Pending (${rejectedCount} rej.)</span><strong class="num">${fmtMoney(pendingSum, refCountry)}</strong></div>
+      </div>
+      <div class="small muted" style="margin-bottom:10px;">Click any photo to zoom fullscreen, or click <strong>Print / PDF (with Photos)</strong> below for a printout containing all bills and activity photos.</div>
+      ${groupsHtml}
+    `;
+
+    const footHtml = `
+      <button class="btn btn-secondary" id="btnActTypeCsv">Export CSV</button>
+      <button class="btn btn-primary" id="btnActTypePrint">Print / PDF (with Photos)</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Close</button>
+    `;
+
+    openModal(`Complete Activity Report — ${activityType}`, bodyHtml, footHtml, true);
+    const mb = document.getElementById("modalBody");
+    mb.querySelectorAll("[data-modal-lightbox]").forEach(el => {
+      el.onclick = () => openLightbox(el.dataset.modalLightbox, el.dataset.lbtitle);
+    });
+    mb.querySelectorAll("[data-modal-rep-ledger]").forEach(btn => {
+      btn.onclick = () => { closeModal(); openRepDrawer(btn.dataset.modalRepLedger); };
+    });
+    mb.querySelectorAll("[data-modal-rep-print]").forEach(btn => {
+      btn.onclick = () => {
+        const g = byRep.get(btn.dataset.modalRepPrint);
+        const r = getRep(btn.dataset.modalRepPrint);
+        if (!g || !r) return;
+        printActivityReport(
+          g.acts,
+          `${activityType} — ${r.name} (${r.code})`,
+          `${getCountry(r.countryId)?.name || ""} · ${getTeam(r.teamId)?.name || ""} · Supervisor: ${getManager(r.managerId)?.name || ""}`
+        );
+      };
+    });
+    mb.querySelectorAll("[data-modal-open-act]").forEach(el => {
+      el.onclick = () => openSingleActivityReportModal(el.dataset.modalOpenAct);
+    });
+    document.getElementById("btnActTypeCsv").onclick = () => exportActivitiesCsv(sorted, activityType);
+    document.getElementById("btnActTypePrint").onclick = () => {
+      printActivityReport(sorted, `Complete Activity Report — ${activityType}`, scopeSubtitle());
+    };
+  }
+
+  // Single Activity Detail + That Rep's Complete Activity History Modal
+  function openSingleActivityReportModal(activityId) {
+    const a = state.activities.find(x => x.id === activityId);
+    if (!a) return toast("Activity record not found.", "error");
+    const r = getRep(a.repId);
+    const c = getCountry(a.countryId);
+    const t = getTeam(a.teamId);
+    const m = getManager(a.managerId);
+    const rs = repStats(a.repId);
+    const repActs = state.activities.filter(x => x.repId === a.repId).sort((x, y) =>
+      String(y.date || "").localeCompare(String(x.date || "")) || String(y.id || "").localeCompare(String(x.id || ""))
+    );
+    const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+
+    const bodyHtml = `
+      <div class="flex-between mb-16" style="flex-wrap:wrap; gap:8px;">
+        <div class="flex-center" style="flex-wrap:wrap;">
+          <span class="badge badge-${a.status}">${a.status.toUpperCase()}</span>
+          <span class="badge badge-slate num">${escHtml(a.id)}</span>
+          <span class="small muted num">${escHtml(a.date)}</span>
+        </div>
+        <div class="fw-700 num" style="font-size:20px; color:var(--primary);">${fmtMoney(a.amount, a.countryId)}</div>
+      </div>
+
+      <div class="detail-meta-grid">
+        <div><div class="dm-label">Activity Name</div><div class="dm-val">${escHtml(actLabel)}</div></div>
+        <div><div class="dm-label">Medical Rep / Delegate</div><div class="dm-val">${escHtml(r?.name || "")} (${escHtml(r?.code || "")})${r?.hq ? ` · ${escHtml(r.hq)}` : ""}</div></div>
+        <div><div class="dm-label">Supervisor / Manager</div><div class="dm-val">${escHtml(m?.name || "")}${m?.empId ? ` (${escHtml(m.empId)})` : ""}</div></div>
+        <div><div class="dm-label">Country / Team</div><div class="dm-val">${escHtml(c?.name || "")} · ${escHtml(t?.name || "")}</div></div>
+        <div><div class="dm-label">Stakeholder (${escHtml(a.stakeholderType)})</div><div class="dm-val">${escHtml(a.stakeholderName || "")}</div></div>
+        <div><div class="dm-label">Validation</div><div class="dm-val">${a.status === "pending" ? "Pending Manager Approval" : `${escHtml(a.reviewedBy || m?.name || "")} (${escHtml(a.reviewedAt || "")})`}</div></div>
+        <div style="grid-column: 1 / -1;"><div class="dm-label">Details / Notes</div><div class="dm-val" style="font-weight:500;">${escHtml(a.notes || "—")}</div></div>
+      </div>
+
+      ${a.rejectReason ? `<div class="notice danger"><strong>Rejection Reason:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
+
+      <strong class="small muted" style="display:block; margin-bottom:8px;">ATTACHED PHOTO PROOFS (INCLUDED IN PRINT / PDF)</strong>
+      <div class="photo-pair" style="margin-bottom:18px;">
+        <div class="photo-tile" data-sa-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill / Receipt — ${escHtml(a.id)}">
+          <img src="${a.billPhoto}" alt="Bill photo" style="height:190px; object-fit:contain; background:#f8fafc;" />
+          <div class="photo-caption">BILL / RECEIPT PHOTO</div>
+        </div>
+        <div class="photo-tile" data-sa-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(actLabel)}">
+          <img src="${a.activityPhoto}" alt="Activity photo" style="height:190px; object-fit:contain; background:#f8fafc;" />
+          <div class="photo-caption">ACTIVITY PHOTO PROOF</div>
+        </div>
+      </div>
+
+      <strong class="small muted" style="display:block; margin-bottom:8px;">COMPLETE ACTIVITY REPORT FOR ${escHtml((r?.name || "").toUpperCase())} (${repActs.length} ACTIVITIES)</strong>
+      <div class="balance-strip" style="grid-template-columns:repeat(4, minmax(0, 1fr)); padding:12px 14px; margin-bottom:12px;">
+        <div class="bal-item"><span>Funds Received</span><strong class="num" style="font-size:16px;">${fmtMoney(rs.received, a.countryId)}</strong></div>
+        <div class="bal-item"><span>Approved Spend</span><strong class="num" style="font-size:16px;">${fmtMoney(rs.approved, a.countryId)}</strong></div>
+        <div class="bal-item"><span>Pending</span><strong class="num" style="font-size:16px;">${fmtMoney(rs.pending, a.countryId)}</strong></div>
+        <div class="bal-item"><span>Available Balance</span><strong class="num" style="font-size:16px;">${fmtMoney(rs.available, a.countryId)}</strong></div>
+      </div>
+
+      <div class="table-wrap card">
+        <table>
+          <thead><tr><th>Date</th><th>ID</th><th>Activity Name</th><th>Doctor / Stakeholder</th><th class="text-right">Value</th><th>Status</th></tr></thead>
+          <tbody>
+            ${repActs.map(x => {
+              const xl = x.otherText ? `${x.activityType} ${x.otherText}` : x.activityType;
+              const isCur = x.id === a.id;
+              return `<tr class="clickable" data-jump-act="${x.id}" style="${isCur ? "background:#f0fdfa;" : ""}">
+                <td class="num">${escHtml(x.date)}</td>
+                <td class="num"><span class="badge badge-slate">${escHtml(x.id)}</span></td>
+                <td><strong>${escHtml(xl)}</strong>${isCur ? ` <span class="badge badge-teal">Viewing</span>` : ""}</td>
+                <td>${escHtml(x.stakeholderName || "")}</td>
+                <td class="text-right num fw-700">${fmtMoney(x.amount, x.countryId)}</td>
+                <td><span class="badge badge-${x.status}">${x.status.toUpperCase()}</span></td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    const footHtml = `
+      <button class="btn btn-primary" id="btnSaPrintOne">Print This Activity (with Photos)</button>
+      <button class="btn btn-secondary" id="btnSaPrintRep">Print Rep Complete Report (with Photos)</button>
+      <button class="btn btn-secondary" id="btnSaRepCsv">Export Rep CSV</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Close</button>
+    `;
+
+    openModal(`${actLabel} — ${r?.name || ""}`, bodyHtml, footHtml, true);
+    const mb = document.getElementById("modalBody");
+    mb.querySelectorAll("[data-sa-lightbox]").forEach(el => {
+      el.onclick = () => openLightbox(el.dataset.saLightbox, el.dataset.lbtitle);
+    });
+    mb.querySelectorAll("[data-jump-act]").forEach(tr => {
+      tr.onclick = () => openSingleActivityReportModal(tr.dataset.jumpAct);
+    });
+    document.getElementById("btnSaPrintOne").onclick = () => {
+      printActivityReport(
+        [a],
+        `Activity Report — ${a.id} (${actLabel})`,
+        `${r?.name || ""} (${r?.code || ""}) · ${c?.name || ""} · ${t?.name || ""} · Supervisor: ${m?.name || ""}`
+      );
+    };
+    document.getElementById("btnSaPrintRep").onclick = () => {
+      printActivityReport(
+        repActs,
+        `Complete Delegate Activity Report — ${r?.name || ""} (${r?.code || ""})`,
+        `${c?.name || ""} · ${t?.name || ""}${r?.hq ? ` · HQ: ${r.hq}` : ""} · Supervisor: ${m?.name || ""}`
+      );
+    };
+    document.getElementById("btnSaRepCsv").onclick = () => exportActivitiesCsv(repActs, `${r?.code || a.repId}_${r?.name || ""}`);
   }
 
   // Rep Ledger Drawer
@@ -1632,7 +1899,7 @@ import {
         <div class="card" style="margin-bottom:10px; padding:12px;">
           <div class="flex-between">
             <div>
-              <strong>${escHtml(a.activityType)}${a.otherText ? " " + escHtml(a.otherText) : ""}</strong>
+              <strong class="clickable-title" data-open-act="${a.id}">${escHtml(a.activityType)}${a.otherText ? " " + escHtml(a.otherText) : ""}</strong>
               <div class="small muted">${a.date} · ${escHtml(a.stakeholderName)}</div>
             </div>
             <div style="text-align:right">
@@ -1648,6 +1915,9 @@ import {
             <div class="photo-tile" data-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(a.id)}">
               <img src="${a.activityPhoto}" alt="Activity photo" style="height:82px;"/><div class="photo-caption">ACTIVITY PHOTO</div>
             </div>
+          </div>
+          <div style="margin-top:8px; text-align:right;">
+            <button class="btn btn-secondary btn-sm" data-open-act="${a.id}">Full Report / Print</button>
           </div>
         </div>
       `).join("") : `<div class="card empty-state">No CRM activities submitted yet.</div>`}
@@ -1672,6 +1942,12 @@ import {
     };
     document.getElementById("drawerBody").querySelectorAll("[data-lightbox]").forEach(el => {
       el.onclick = () => openLightbox(el.dataset.lightbox, el.dataset.lbtitle);
+    });
+    document.getElementById("drawerBody").querySelectorAll("[data-open-act]").forEach(el => {
+      el.onclick = () => {
+        document.getElementById("drawerBackdrop").classList.remove("open");
+        openSingleActivityReportModal(el.dataset.openAct);
+      };
     });
   }
 
@@ -1990,16 +2266,16 @@ import {
           <div class="card-header">
             <div>
               <h2 class="card-title">Spend by CRM Activity</h2>
-              <div class="card-sub">Approved &amp; pending activity totals</div>
+              <div class="card-sub">Click any activity to view complete report by each rep (with photos &amp; print)</div>
             </div>
             <span class="badge badge-teal">${sc.activities.filter(a => a.status !== "rejected").length} activities</span>
           </div>
           <div class="card-body" style="max-height:310px; overflow-y:auto;">
             ${actRows.length ? actRows.map(([name, info]) => `
-              <div class="act-bar-row">
+              <div class="act-bar-row clickable" data-open-act-type="${escHtml(name)}" title="Click to view complete rep-by-rep report with photos">
                 <div class="act-bar-top">
-                  <span class="act-bar-name" title="${escHtml(name)}">${escHtml(name)}</span>
-                  <span class="act-bar-val num">${fmtMoney(info.total, ui.drillCountry)} (${info.count})</span>
+                  <span class="act-bar-name">${escHtml(name)}</span>
+                  <span class="act-bar-val num">${fmtMoney(info.total, ui.drillCountry)} (${info.count}) ▸</span>
                 </div>
                 <div class="act-track"><div class="act-fill" style="width:${(info.total / maxActTotal) * 100}%"></div></div>
               </div>
@@ -2020,6 +2296,7 @@ import {
           </div>
           <div class="flex-center" style="flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="btnDashActCsv">Activity Details CSV</button>
+            <button class="btn btn-secondary btn-sm" id="btnDashPrint">Print / PDF</button>
             <button class="btn btn-secondary btn-sm" id="btnQuickExport">Manager Summary CSV</button>
           </div>
         </div>
@@ -2050,7 +2327,21 @@ import {
     if (ca) ca.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.chartLevel = "country"; render(); };
     const cc = document.getElementById("crumbCountry");
     if (cc) cc.onclick = () => { ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.chartLevel = "team"; render(); };
+    el.querySelectorAll("[data-open-act-type]").forEach(row => {
+      row.onclick = () => {
+        const type = row.dataset.openActType;
+        openActivityTypeReportModal(type, sc.activities.filter(a => a.activityType === type));
+      };
+    });
     document.getElementById("btnDashActCsv").onclick = () => exportActivitiesCsv(sc.activities, scopeExportLabel());
+    document.getElementById("btnDashPrint").onclick = () => {
+      const rep = ui.drillRep !== "all" ? getRep(ui.drillRep) : null;
+      const mgr = ui.drillManager !== "all" ? getManager(ui.drillManager) : null;
+      const title = rep ? `Delegate Activity Report — ${rep.name} (${rep.code})`
+        : mgr ? `Supervisor Activity Report — ${mgr.name}`
+        : "CRM Activity Detail Report";
+      printActivityReport(sc.activities, title, scopeSubtitle());
+    };
     document.getElementById("btnQuickExport").onclick = exportManagerReportCsv;
   }
 
@@ -2360,6 +2651,58 @@ import {
       </tr>`;
     }).join("");
 
+    // Group detailed proof cards (with photos) by each Medical Rep
+    const byRep = new Map();
+    sorted.forEach(a => {
+      if (!byRep.has(a.repId)) byRep.set(a.repId, []);
+      byRep.get(a.repId).push(a);
+    });
+
+    const proofsHtml = [...byRep.entries()].map(([rid, repList]) => {
+      const r = getRep(rid);
+      const m = r ? getManager(r.managerId) : null;
+      const c = r ? getCountry(r.countryId) : null;
+      const t = r ? getTeam(r.teamId) : null;
+      const rstat = repStats(rid);
+      const cards = repList.map(a => {
+        const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+        const statusCls = a.status === "approved" ? "st-app" : a.status === "rejected" ? "st-rej" : "st-pen";
+        const billBlock = a.billPhoto
+          ? `<div class="proof-img-box"><div class="proof-cap">Bill / Receipt Photo</div><img src="${escHtml(a.billPhoto)}" alt="Bill / Receipt Photo" /></div>`
+          : `<div class="proof-img-box missing"><div class="proof-cap">Bill / Receipt Photo</div><div class="missing-txt">No bill photo attached</div></div>`;
+        const actBlock = a.activityPhoto
+          ? `<div class="proof-img-box"><div class="proof-cap">Activity Event Photo</div><img src="${escHtml(a.activityPhoto)}" alt="Activity Event Photo" /></div>`
+          : `<div class="proof-img-box missing"><div class="proof-cap">Activity Event Photo</div><div class="missing-txt">No activity photo attached</div></div>`;
+        return `<div class="proof-card">
+          <div class="proof-head">
+            <div>
+              <span class="badge ${statusCls}">${escHtml(String(a.status || "").toUpperCase())}</span>
+              <span class="num" style="font-weight:700; margin-left:6px;">${escHtml(a.id)}</span>
+              <span class="sub" style="display:inline; margin-left:6px;">${escHtml(a.date)}</span>
+              <div style="font-weight:700; font-size:13px; margin-top:4px;">${escHtml(actName)}</div>
+              <div class="sub"><strong>${escHtml(a.stakeholderType || "Stakeholder")}:</strong> ${escHtml(a.stakeholderName || "")}</div>
+              <div class="sub">${escHtml(a.notes || "")}</div>
+              ${a.rejectReason ? `<div class="sub rej"><strong>Rejected:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
+            </div>
+            <div class="num right" style="font-size:15px; font-weight:800; color:#0f766e; white-space:nowrap;">${escHtml(fmtMoney(a.amount, a.countryId))}</div>
+          </div>
+          <div class="proof-imgs">${billBlock}${actBlock}</div>
+        </div>`;
+      }).join("");
+      return `<div class="rep-proof-group">
+        <div class="rep-proof-head">
+          <div><strong>${escHtml(r?.name || rid)} (${escHtml(r?.code || "")})</strong>${r?.hq ? ` · HQ: ${escHtml(r.hq)}` : ""}
+            <span class="sub" style="display:block;">${escHtml(c?.name || "")} · ${escHtml(t?.name || "")} · Supervisor: ${escHtml(m?.name || "")}</span>
+          </div>
+          <div class="sub right" style="white-space:nowrap;">
+            Funds Received: <strong>${escHtml(fmtMoney(rstat.received, r?.countryId))}</strong> ·
+            Available: <strong>${escHtml(fmtMoney(rstat.available, r?.countryId))}</strong>
+          </div>
+        </div>
+        ${cards}
+      </div>`;
+    }).join("");
+
     const kpiHtml = `
       <div class="kpis">
         <div class="kpi"><span>Activities</span><strong>${sorted.length}</strong></div>
@@ -2372,42 +2715,89 @@ import {
 
     const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escHtml(title)}</title>
       <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 22px; font-size: 11.5px; }
         h1 { margin: 0 0 4px; font-size: 18px; color: #0b192c; }
-        .meta { color: #475569; margin-bottom: 14px; font-size: 12px; }
-        .kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
-        .kpi { border: 1px solid #cbd5e1; border-left: 4px solid #0f766e; border-radius: 6px; padding: 8px 12px; min-width: 120px; }
-        .kpi span { display: block; font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
-        .kpi strong { font-size: 15px; font-variant-numeric: tabular-nums; }
-        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-        th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 7px 6px; text-align: left; font-size: 10px; text-transform: uppercase; color: #334155; }
-        td { border: 1px solid #e2e8f0; padding: 7px 6px; vertical-align: top; }
-        .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+        h2 { margin: 20px 0 8px; font-size: 14px; color: #0b192c; border-bottom: 2px solid #0f766e; padding-bottom: 4px; }
+        .meta { color: #475569; margin-bottom: 12px; font-size: 11.5px; }
+        .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; }
+        .toolbar label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; font-size: 12px; }
+        .kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+        .kpi { border: 1px solid #cbd5e1; border-left: 4px solid #0f766e; border-radius: 6px; padding: 8px 12px; min-width: 116px; background: #fff; }
+        .kpi span { display: block; font-size: 9.5px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+        .kpi strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+        table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+        th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 6px 5px; text-align: left; font-size: 9.5px; text-transform: uppercase; color: #334155; }
+        td { border: 1px solid #e2e8f0; padding: 6px 5px; vertical-align: top; }
+        .num { font-variant-numeric: tabular-nums; }
         .right { text-align: right; }
-        .sub { color: #64748b; font-size: 10.5px; margin-top: 2px; }
+        .sub { color: #64748b; font-size: 10px; margin-top: 2px; }
         .rej { color: #b91c1c; }
-        .badge { display: inline-block; padding: 2px 6px; border-radius: 99px; font-size: 10px; font-weight: 700; }
+        .badge { display: inline-block; padding: 2px 6px; border-radius: 99px; font-size: 9.5px; font-weight: 700; }
         .st-app { background: #d1fae5; color: #065f46; }
         .st-pen { background: #fef3c7; color: #92400e; }
         .st-rej { background: #fee2e2; color: #991b1b; }
-        .foot { margin-top: 14px; font-size: 10.5px; color: #64748b; }
-        @media print { body { margin: 10px; } .no-print { display: none; } }
+        .rep-proof-group { margin-top: 14px; }
+        .rep-proof-head {
+          display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+          background: #f0fdfa; border: 1px solid #99f6e4; border-left: 4px solid #0f766e; border-radius: 6px;
+          padding: 8px 10px; margin-bottom: 8px; break-after: avoid; page-break-after: avoid;
+        }
+        .proof-card {
+          border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #fff;
+          break-inside: avoid; page-break-inside: avoid;
+        }
+        .proof-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+        .proof-imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .proof-img-box { border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #f8fafc; text-align: center; }
+        .proof-cap { background: #0f172a; color: #fff; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 6px; }
+        .proof-img-box img { display: block; width: 100%; max-height: 220px; object-fit: contain; background: #f8fafc; }
+        .proof-img-box.missing .missing-txt { padding: 36px 8px; color: #64748b; font-style: italic; }
+        .hide-photos .proof-section { display: none !important; }
+        .foot { margin-top: 14px; font-size: 10px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+        @media print { body { margin: 8mm; } .no-print { display: none !important; } }
       </style>
     </head><body>
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
-        <div>
-          <h1>${escHtml(title)}</h1>
-          <div class="meta">${escHtml(subtitle || "PharmaCRM Expense Tracker")} · Generated ${escHtml(new Date().toLocaleString())}</div>
-        </div>
-        <button class="no-print" onclick="window.print()" style="padding:7px 14px; background:#0f766e; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">Print / Save PDF</button>
+      <div class="toolbar no-print">
+        <button onclick="window.print()" style="padding:7px 14px; background:#0f766e; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">Print / Save PDF</button>
+        <label><input type="checkbox" id="chkPhotos" checked onchange="document.body.classList.toggle('hide-photos', !this.checked)" /> Include Bill &amp; Activity Photos</label>
+        <span style="color:#64748b; font-size:11px;">Tip: In print settings, turn on "Background graphics" for colored badges.</span>
       </div>
+      <h1>${escHtml(title)}</h1>
+      <div class="meta">${escHtml(subtitle || "PharmaCRM Expense Tracker")} · Generated ${escHtml(new Date().toLocaleString())}</div>
       ${kpiHtml}
+      <h2>Activity Summary Table</h2>
       <table>
         <thead><tr><th>Date</th><th>ID</th><th>Supervisor</th><th>Medical Rep</th><th>Activity Name</th><th>Doctor / Stakeholder</th><th>Details / Notes</th><th class="right">Value</th><th>Status</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>
+      <div class="proof-section">
+        <h2>Detailed Activity Proof &amp; Photos (By Medical Rep)</h2>
+        ${proofsHtml}
+      </div>
       <div class="foot">PharmaCRM Expense Tracker — Total shown: ${sorted.length} activities. Active value (Approved + Pending): <strong>${escHtml(fmtMoney(approvedSum + pendingSum, refCountry))}</strong>.</div>
-      <script>window.addEventListener("load", () => { setTimeout(() => { window.print(); }, 350); });<\/script>
+      <script>
+        (function() {
+          function waitForImages() {
+            const imgs = Array.from(document.querySelectorAll("img"));
+            if (!imgs.length) return Promise.resolve();
+            const loaders = imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => {
+              img.addEventListener("load", res, { once: true });
+              img.addEventListener("error", res, { once: true });
+            }));
+            const timeout = new Promise(res => setTimeout(res, 4000));
+            return Promise.race([Promise.all(loaders), timeout]);
+          }
+          function runPrint() {
+            waitForImages().then(() => setTimeout(() => { window.print(); }, 200));
+          }
+          if (document.readyState === "complete") {
+            runPrint();
+          } else {
+            window.addEventListener("load", runPrint, { once: true });
+          }
+        })();
+      <\/script>
     </body></html>`;
 
     const win = window.open("", "_blank", "width=1100,height=760");
@@ -2460,6 +2850,7 @@ import {
         <div class="flex-center" style="flex-wrap:wrap;">
           ${!canValidate ? `<span class="badge badge-pending">Viewing as Medical Rep (read-only validation status)</span>` : `<span class="small muted">Click any bill or activity photo to inspect fullscreen</span>`}
           <button class="btn btn-primary btn-sm" id="btnApprovalsActCsv">Export Filtered Activities CSV</button>
+          <button class="btn btn-secondary btn-sm" id="btnApprovalsPrint">Print / PDF (with Photos)</button>
         </div>
       </div>
 
@@ -2478,7 +2869,7 @@ import {
                   <span class="badge badge-${a.status}">${a.status.toUpperCase()}</span>
                   <span class="badge badge-slate num">${escHtml(a.id)}</span>
                 </div>
-                <div class="fw-700" style="margin-top:6px; font-size:14.5px;">${escHtml(actLabel)}</div>
+                <div class="fw-700 clickable-title" data-open-act="${a.id}" style="margin-top:6px; font-size:14.5px;" title="Click for complete activity & rep report">${escHtml(actLabel)}</div>
                 <div class="small muted">${escHtml(rep?.name)} (${escHtml(rep?.code)}) · ${escHtml(team?.name)} · ${escHtml(c?.name)}</div>
               </div>
               <div style="text-align:right;">
@@ -2505,7 +2896,8 @@ import {
               ${a.status !== "pending" ? `<div class="small muted">Reviewed by <strong>${escHtml(a.reviewedBy || mgr?.name)}</strong> on ${a.reviewedAt}</div>` : `<div class="small muted">Assigned Manager: <strong>${escHtml(mgr?.name)}</strong></div>`}
             </div>
             <div class="approval-foot">
-              <button class="btn btn-ghost btn-sm" data-open-rep="${a.repId}" style="margin-right:auto;">Rep Balance</button>
+              <button class="btn btn-ghost btn-sm" data-open-rep="${a.repId}">Rep Balance</button>
+              <button class="btn btn-secondary btn-sm" data-open-act="${a.id}" style="margin-right:auto;">Full Report / Print</button>
               ${a.status === "pending" && canValidate ? `
                 <button class="btn btn-rose btn-sm" data-reject="${a.id}">Reject &amp; Refund</button>
                 <button class="btn btn-emerald btn-sm" data-approve="${a.id}">✓ Final Approve</button>
@@ -2519,6 +2911,9 @@ import {
     bindFilterBar();
     const btnAppCsv = document.getElementById("btnApprovalsActCsv");
     if (btnAppCsv) btnAppCsv.onclick = () => exportActivitiesCsv(sc.activities, scopeExportLabel());
+    const btnAppPrint = document.getElementById("btnApprovalsPrint");
+    if (btnAppPrint) btnAppPrint.onclick = () => printActivityReport(sc.activities, "CRM Activity Validation Report", scopeSubtitle());
+    el.querySelectorAll("[data-open-act]").forEach(b => { b.onclick = () => openSingleActivityReportModal(b.dataset.openAct); });
     el.querySelectorAll("[data-atab]").forEach(b => { b.onclick = () => { ui.approvalTab = b.dataset.atab; render(); }; });
     el.querySelectorAll("[data-lightbox]").forEach(tile => { tile.onclick = () => openLightbox(tile.dataset.lightbox, tile.dataset.lbtitle); });
     el.querySelectorAll("[data-open-rep]").forEach(b => { b.onclick = () => openRepDrawer(b.dataset.openRep); });
