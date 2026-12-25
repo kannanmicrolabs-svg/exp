@@ -966,6 +966,7 @@ import {
       activityTypes: [...DEFAULT_ACTIVITIES],
       userRoles: {},
       requireAuth: false,
+      emailjs: { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true },
       allocations, distributions, repReports, activities
     };
   }
@@ -975,6 +976,17 @@ import {
   function normalizeState(s) {
     if (!s.userRoles || typeof s.userRoles !== "object") s.userRoles = {};
     if (typeof s.requireAuth !== "boolean") s.requireAuth = false;
+    if (!s.emailjs || typeof s.emailjs !== "object") {
+      s.emailjs = { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true };
+    } else {
+      s.emailjs = {
+        enabled: Boolean(s.emailjs.enabled),
+        serviceId: String(s.emailjs.serviceId || ""),
+        templateId: String(s.emailjs.templateId || ""),
+        publicKey: String(s.emailjs.publicKey || ""),
+        autoSendOnSubmit: s.emailjs.autoSendOnSubmit !== false
+      };
+    }
     if (!Array.isArray(s.allocations)) s.allocations = [];
     if (!Array.isArray(s.distributions)) s.distributions = [];
     if (!Array.isArray(s.repReports)) s.repReports = [];
@@ -1093,7 +1105,8 @@ import {
       reps: s.reps,
       activityTypes: s.activityTypes,
       userRoles: s.userRoles || {},
-      requireAuth: Boolean(s.requireAuth)
+      requireAuth: Boolean(s.requireAuth),
+      emailjs: s.emailjs || { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true }
     };
   }
 
@@ -1137,6 +1150,15 @@ import {
       if (Array.isArray(d.activityTypes)) state.activityTypes = d.activityTypes;
       if (d.userRoles && typeof d.userRoles === "object") state.userRoles = d.userRoles;
       if (typeof d.requireAuth === "boolean") state.requireAuth = d.requireAuth;
+      if (d.emailjs && typeof d.emailjs === "object") {
+        state.emailjs = {
+          enabled: Boolean(d.emailjs.enabled),
+          serviceId: String(d.emailjs.serviceId || ""),
+          templateId: String(d.emailjs.templateId || ""),
+          publicKey: String(d.emailjs.publicKey || ""),
+          autoSendOnSubmit: d.emailjs.autoSendOnSubmit !== false
+        };
+      }
       applyAuthRoleBinding();
       saveState();
       cloudStatus = "live"; cloudError = "";
@@ -1215,6 +1237,7 @@ import {
     const fresh = buildSeedState();
     fresh.userRoles = state.userRoles || {};
     fresh.requireAuth = state.requireAuth || false;
+    fresh.emailjs = state.emailjs || { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true };
     state = fresh;
     saveState();
     ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all"; ui.dateFrom = ""; ui.dateTo = "";
@@ -1661,7 +1684,7 @@ import {
     );
   }
 
-  // ==================== ONE-CLICK PRE-FILLED EMAIL TO MANAGER ====================
+  // ==================== AUTOMATIC EMAILJS + GMAIL WEB FALLBACK ====================
   function getLiveAppUrl() {
     try {
       if (window.location.protocol === "https:") {
@@ -1671,24 +1694,56 @@ import {
     return "https://kannanmicrolabs-svg.github.io/exp/";
   }
 
-  function triggerMailto(toEmail, subject, body, mgrName) {
-    const cleanTo = String(toEmail || "").trim();
-    const url = `mailto:${encodeURIComponent(cleanTo)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    const link = document.createElement("a");
-    link.href = url;
-    link.style.display = "none";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    if (!cleanTo) {
-      toast(`Email opened! Tip: Save ${mgrName || "the manager"}'s email in Settings → Manager (Approver) Emails to auto-fill To:.`, "warn");
-    } else {
-      toast(`Opening email app addressed to ${cleanTo}…`);
+  function isEmailJsReady(cfg = state.emailjs) {
+    return Boolean(cfg && cfg.enabled && cfg.serviceId && cfg.templateId && cfg.publicKey);
+  }
+
+  async function sendViaEmailJs(templateParams, cfg = state.emailjs) {
+    if (!cfg || !cfg.serviceId || !cfg.templateId || !cfg.publicKey) {
+      return { ok: false, error: "EmailJS Service ID, Template ID, and Public Key are required." };
+    }
+    try {
+      const resp = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service_id: cfg.serviceId.trim(),
+          template_id: cfg.templateId.trim(),
+          user_id: cfg.publicKey.trim(),
+          template_params: templateParams
+        })
+      });
+      if (!resp.ok) {
+        const txt = await resp.text().catch(() => "");
+        return { ok: false, error: `EmailJS HTTP ${resp.status}: ${txt || resp.statusText}` };
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
     }
   }
 
-  function emailActivityToManager(a) {
-    if (!a) return;
+  function openGmailCompose(toEmail, subject, body, mgrName) {
+    const cleanTo = String(toEmail || "").trim();
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(cleanTo)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const win = window.open(gmailUrl, "_blank", "noopener");
+    if (!win) {
+      const link = document.createElement("a");
+      link.href = `mailto:${encodeURIComponent(cleanTo)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+    if (!cleanTo) {
+      toast(`Opened Gmail compose. Tip: Save ${mgrName || "the manager"}'s email in Settings → Manager Emails.`, "warn");
+    } else {
+      toast(`Opened Gmail compose addressed to ${cleanTo}.`);
+    }
+  }
+
+  async function emailActivityToManager(a, opts = {}) {
+    if (!a) return { sent: false, error: "No activity provided" };
     const r = getRep(a.repId);
     const m = getManager(a.managerId);
     const t = getTeam(a.teamId);
@@ -1696,6 +1751,7 @@ import {
     const rs = repStats(a.repId);
     const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
     const mgrName = m?.name || "Manager";
+    const toEmail = String(m?.email || "").trim();
     const subject = `[CRM Approval Needed] ${actLabel} — ${r?.name || a.repId} (${r?.code || ""}) · ${fmtMoney(a.amount, a.countryId)}`;
     const body = [
       `Hello ${mgrName},`,
@@ -1723,16 +1779,55 @@ import {
       `Open App to View Photos & Approve:`,
       getLiveAppUrl()
     ].filter(line => line !== null).join("\n");
-    triggerMailto(m?.email || "", subject, body, mgrName);
+
+    if (!opts.forceFallback && isEmailJsReady() && toEmail) {
+      if (!opts.silent) toast(`Sending email to ${toEmail}…`);
+      const res = await sendViaEmailJs({
+        to_email: toEmail,
+        to_name: mgrName,
+        subject,
+        message: body,
+        activity_id: a.id,
+        activity_name: actLabel,
+        activity_date: a.date,
+        rep_name: r?.name || "",
+        rep_code: r?.code || "",
+        rep_hq: r?.hq || "",
+        country: c?.name || "",
+        team: t?.name || "",
+        stakeholder: `${a.stakeholderType || "Stakeholder"}: ${a.stakeholderName || ""}`,
+        amount: fmtMoney(a.amount, a.countryId),
+        status: String(a.status || "").toUpperCase(),
+        notes: a.notes || "-",
+        rep_funds_received: fmtMoney(rs.received, a.countryId),
+        rep_available_balance: fmtMoney(rs.available, a.countryId),
+        app_url: getLiveAppUrl()
+      });
+      if (res.ok) {
+        if (!opts.silent) toast(`✓ Email sent automatically to ${mgrName} (${toEmail})!`);
+        return { sent: true, to: toEmail };
+      }
+      if (!opts.silent) toast(`EmailJS error: ${res.error}`, "error");
+      return { sent: false, to: toEmail, error: res.error };
+    }
+
+    if (!opts.autoOnly) {
+      if (isEmailJsReady() && !toEmail) {
+        toast(`No email saved for ${mgrName} — save it in Settings → Manager Emails for automatic sending.`, "warn");
+      }
+      openGmailCompose(toEmail, subject, body, mgrName);
+    }
+    return { sent: false, to: toEmail, skipped: true };
   }
 
-  function emailRepSummaryToManager(rep, acts) {
+  async function emailRepSummaryToManager(rep, acts) {
     if (!rep) return;
     const m = getManager(rep.managerId);
     const t = getTeam(rep.teamId);
     const c = getCountry(rep.countryId);
     const rs = repStats(rep.id);
     const mgrName = m?.name || "Manager";
+    const toEmail = String(m?.email || "").trim();
     const sorted = (acts || []).slice().sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")));
     const shown = sorted.slice(0, 10);
     const subject = `[CRM Activity Summary] ${rep.name} (${rep.code}) — ${sorted.length} Activities`;
@@ -1762,7 +1857,39 @@ import {
       `Open App to View All Photos & Approve:`,
       getLiveAppUrl()
     ].join("\n");
-    triggerMailto(m?.email || "", subject, body, mgrName);
+
+    if (isEmailJsReady() && toEmail) {
+      toast(`Sending summary email to ${toEmail}…`);
+      const res = await sendViaEmailJs({
+        to_email: toEmail,
+        to_name: mgrName,
+        subject,
+        message: body,
+        activity_id: `${sorted.length} activities`,
+        activity_name: "Delegate Activity Summary",
+        activity_date: new Date().toISOString().slice(0, 10),
+        rep_name: rep.name || "",
+        rep_code: rep.code || "",
+        rep_hq: rep.hq || "",
+        country: c?.name || "",
+        team: t?.name || "",
+        stakeholder: `${sorted.length} activities`,
+        amount: fmtMoney(rs.approved + rs.pending, rep.countryId),
+        status: "SUMMARY",
+        notes: listLines.join(" ; "),
+        rep_funds_received: fmtMoney(rs.received, rep.countryId),
+        rep_available_balance: fmtMoney(rs.available, rep.countryId),
+        app_url: getLiveAppUrl()
+      });
+      if (res.ok) {
+        toast(`✓ Summary email sent automatically to ${mgrName} (${toEmail})!`);
+        return;
+      }
+      toast(`EmailJS error: ${res.error}`, "error");
+      return;
+    }
+
+    openGmailCompose(toEmail, subject, body, mgrName);
   }
 
   // Complete Activity Report Modal — grouped by each Medical Rep (with photos & balances)
@@ -3644,12 +3771,30 @@ import {
       draftActivityPhoto = null;
       await persistActivity(newAct);
       updateGlobalChrome();
-      toast(`Submitted ${newAct.id}! ${fmtMoney(amt, r.countryId)} auto-deducted (pending manager approval).`);
-      render();
 
       const mgr = getManager(r.managerId);
       const mgrLabel = mgr?.name || "Manager";
       const actLabel = otherText ? `${actType} ${otherText}` : actType;
+
+      let autoRes = { sent: false, skipped: true };
+      if (isEmailJsReady() && state.emailjs.autoSendOnSubmit !== false && mgr?.email) {
+        if (submitBtn) submitBtn.textContent = "Sending Approval Email…";
+        autoRes = await emailActivityToManager(newAct, { silent: true, autoOnly: true });
+      }
+
+      toast(autoRes.sent
+        ? `Submitted ${newAct.id} & emailed ${mgrLabel} (${mgr.email})!`
+        : `Submitted ${newAct.id}! ${fmtMoney(amt, r.countryId)} auto-deducted (pending manager approval).`);
+      render();
+
+      const emailStatusBlock = autoRes.sent
+        ? `<div class="notice" style="margin-bottom:12px;"><strong>✓ Automatic email sent</strong> to <strong>${escHtml(mgrLabel)}</strong> (${escHtml(mgr.email)}) via EmailJS!</div>`
+        : autoRes.error
+          ? `<div class="notice danger" style="margin-bottom:12px;"><strong>Automatic email failed:</strong> ${escHtml(autoRes.error)}<br/>Check your EmailJS IDs in Settings or tap <strong>Open in Gmail</strong> below.</div>`
+          : `<div class="notice warn" style="margin-bottom:12px;">${!isEmailJsReady()
+              ? "Automatic EmailJS is not configured yet (set up your 3 free IDs in <strong>Settings → Automatic Email Notifications</strong>)."
+              : `No email saved for <strong>${escHtml(mgrLabel)}</strong> yet — add it in <strong>Settings → Manager (Approver) Emails</strong>.`}</div>`;
+
       openModal(
         `Activity Submitted — ${newAct.id}`,
         `<div class="notice" style="margin-bottom:12px;">
@@ -3657,18 +3802,29 @@ import {
             <strong>${escHtml(actLabel)}</strong> (${fmtMoney(amt, r.countryId)}) has been saved and auto-deducted from <strong>${escHtml(r.name)}</strong>'s balance (Pending Manager Approval).
           </div>
         </div>
+        ${emailStatusBlock}
         <div class="small muted" style="line-height:1.6;">
-          <div><strong>Approving Manager:</strong> ${escHtml(mgrLabel)}${mgr?.email ? ` (${escHtml(mgr.email)})` : " <em>(no email saved yet — add in Settings → Manager Emails)</em>"}</div>
+          <div><strong>Approving Manager:</strong> ${escHtml(mgrLabel)}${mgr?.email ? ` (${escHtml(mgr.email)})` : " <em>(no email saved)</em>"}</div>
           <div><strong>Stakeholder:</strong> ${escHtml(newAct.stakeholderType)} — ${escHtml(newAct.stakeholderName)}</div>
-          <div style="margin-top:8px;">Tap the button below to open Gmail / Mail pre-filled with this complete activity report addressed to <strong>${escHtml(mgrLabel)}</strong>.</div>
         </div>`,
         `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Done</button>
-         <button type="button" class="btn btn-primary" id="btnPostSubmitEmail">✉ Email Report to ${escHtml(mgrLabel)} (Approver)</button>`
+         <button type="button" class="btn btn-secondary" id="btnPostSubmitGmail">Open in Gmail</button>
+         ${!autoRes.sent && isEmailJsReady() && mgr?.email ? `<button type="button" class="btn btn-primary" id="btnPostSubmitEmail">✉ Retry Auto-Email</button>` : ""}`
       );
-      document.getElementById("btnPostSubmitEmail").onclick = () => {
-        emailActivityToManager(newAct);
+      document.getElementById("btnPostSubmitGmail").onclick = () => {
+        emailActivityToManager(newAct, { forceFallback: true });
         closeModal();
       };
+      const retryBtn = document.getElementById("btnPostSubmitEmail");
+      if (retryBtn) {
+        retryBtn.onclick = async () => {
+          retryBtn.disabled = true;
+          retryBtn.textContent = "Sending…";
+          const res = await emailActivityToManager(newAct);
+          if (res.sent) closeModal();
+          else { retryBtn.disabled = false; retryBtn.textContent = "✉ Retry Auto-Email"; }
+        };
+      }
     };
   }
 
@@ -3769,7 +3925,45 @@ import {
 
       <div class="card mb-16">
         <div class="card-header">
-          <div><h2 class="card-title">Manager (Approver) Emails</h2><div class="card-sub">Auto-fills the "To:" address when a rep taps ✉ Email Manager after submitting an activity</div></div>
+          <div><h2 class="card-title">Automatic Email Notifications (EmailJS)</h2><div class="card-sub">Automatically emails the rep's Manager (Approver) in the background — free up to 200 emails/month at emailjs.com</div></div>
+          <span class="badge ${isEmailJsReady() ? "badge-approved" : "badge-slate"}">${isEmailJsReady() ? "Auto-Email Active" : "Not Configured"}</span>
+        </div>
+        <div class="card-body">
+          <div class="notice" style="margin-bottom:12px; font-size:12px;">
+            <div><strong>EmailJS Template Setup:</strong> In EmailJS → Email Templates, set <strong>To Email</strong> = <code>{{to_email}}</code>, <strong>Subject</strong> = <code>{{subject}}</code>, and <strong>Content</strong> = <code>{{message}}</code>.</div>
+          </div>
+          <label class="toggle-row">
+            <div>
+              <strong>Enable Automatic EmailJS Sending</strong>
+              <div class="small muted">Sends emails directly via EmailJS instead of opening a Gmail tab.</div>
+            </div>
+            <input type="checkbox" id="chkEjsEnabled" ${state.emailjs?.enabled ? "checked" : ""} />
+          </label>
+          <label class="toggle-row">
+            <div>
+              <strong>Auto-send immediately when a rep submits an activity</strong>
+              <div class="small muted">Emails the rep's assigned Manager automatically the moment an activity is submitted.</div>
+            </div>
+            <input type="checkbox" id="chkEjsAutoSubmit" ${state.emailjs?.autoSendOnSubmit !== false ? "checked" : ""} />
+          </label>
+          <div class="form-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom:12px;">
+            <div class="form-field"><label>EmailJS Service ID</label><input type="text" id="ejsServiceId" value="${escHtml(state.emailjs?.serviceId || "")}" placeholder="service_xxxxxxx" /></div>
+            <div class="form-field"><label>EmailJS Template ID</label><input type="text" id="ejsTemplateId" value="${escHtml(state.emailjs?.templateId || "")}" placeholder="template_xxxxxxx" /></div>
+            <div class="form-field"><label>EmailJS Public Key</label><input type="text" id="ejsPublicKey" value="${escHtml(state.emailjs?.publicKey || "")}" placeholder="AbCdEfGhIjKlMnOpQ" /></div>
+          </div>
+          <div class="flex-between" style="flex-wrap:wrap; gap:10px;">
+            <div class="flex-center" style="flex:1; min-width:240px;">
+              <input type="email" id="ejsTestEmail" placeholder="Your email for test message…" style="flex:1; padding:7px 10px; border:1px solid var(--border-strong); border-radius:8px;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btnTestEjs">Send Test Email</button>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnSaveEjs">Save EmailJS Settings</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-header">
+          <div><h2 class="card-title">Manager (Approver) Emails</h2><div class="card-sub">Recipient email address used when automatically emailing or opening Gmail for each team's approver</div></div>
           <button type="button" class="btn btn-primary btn-sm" id="btnSaveMgrEmails">Save All Manager Emails</button>
         </div>
         <div class="card-body" style="max-height:280px; overflow-y:auto;">
@@ -4045,6 +4239,60 @@ import {
         };
       };
     });
+
+    const readEjsForm = () => ({
+      enabled: Boolean(document.getElementById("chkEjsEnabled")?.checked),
+      autoSendOnSubmit: Boolean(document.getElementById("chkEjsAutoSubmit")?.checked),
+      serviceId: (document.getElementById("ejsServiceId")?.value || "").trim(),
+      templateId: (document.getElementById("ejsTemplateId")?.value || "").trim(),
+      publicKey: (document.getElementById("ejsPublicKey")?.value || "").trim()
+    });
+
+    const btnSaveEjs = document.getElementById("btnSaveEjs");
+    if (btnSaveEjs) {
+      btnSaveEjs.onclick = async () => {
+        const cfg = readEjsForm();
+        if (cfg.enabled && (!cfg.serviceId || !cfg.templateId || !cfg.publicKey)) {
+          return toast("Please enter Service ID, Template ID, and Public Key before enabling EmailJS.", "error");
+        }
+        state.emailjs = cfg;
+        await persistOrgConfig();
+        toast(isEmailJsReady() ? "EmailJS saved — automatic manager emails are now ACTIVE!" : "EmailJS settings saved.");
+        render();
+      };
+    }
+
+    const btnTestEjs = document.getElementById("btnTestEjs");
+    if (btnTestEjs) {
+      btnTestEjs.onclick = async () => {
+        const cfg = readEjsForm();
+        const testTo = (document.getElementById("ejsTestEmail")?.value || "").trim();
+        if (!testTo) return toast("Enter your email address in the test field first.", "error");
+        if (!cfg.serviceId || !cfg.templateId || !cfg.publicKey) {
+          return toast("Enter Service ID, Template ID, and Public Key first.", "error");
+        }
+        btnTestEjs.disabled = true;
+        btnTestEjs.textContent = "Sending…";
+        const res = await sendViaEmailJs({
+          to_email: testTo,
+          to_name: "Approver (Test)",
+          subject: "[PharmaCRM Test] Automatic Manager Email Working!",
+          message: `Hello,\n\nThis is a live test from PharmaCRM Expense Tracker.\nAutomatic approval emails to managers are working!\n\nApp URL: ${getLiveAppUrl()}`,
+          activity_id: "TEST-001",
+          activity_name: "Test Notification",
+          activity_date: new Date().toISOString().slice(0, 10),
+          rep_name: "Test Rep",
+          rep_code: "TEST",
+          amount: "XAF 0",
+          status: "TEST",
+          app_url: getLiveAppUrl()
+        }, cfg);
+        btnTestEjs.disabled = false;
+        btnTestEjs.textContent = "Send Test Email";
+        if (res.ok) toast(`✓ Test email sent to ${testTo}! Check your inbox.`);
+        else toast(`Test failed: ${res.error}`, "error");
+      };
+    }
 
     el.querySelectorAll("[data-save-memail]").forEach(btn => {
       btn.onclick = async () => {
