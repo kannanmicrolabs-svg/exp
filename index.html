@@ -1217,7 +1217,7 @@ import {
     fresh.requireAuth = state.requireAuth || false;
     state = fresh;
     saveState();
-    ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all";
+    ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all"; ui.dateFrom = ""; ui.dateTo = "";
 
     if (db && cloudStatus === "live") {
       try {
@@ -1392,10 +1392,13 @@ import {
     drillManager: "all",
     drillRep: "all",
     drillActivity: "all",
+    dateFrom: "",
+    dateTo: "",
     approvalTab: "pending",
     expandedManager: null,
     fundTab: "all",
-    searchRep: ""
+    searchRep: "",
+    repManageCountry: "all"
   };
 
   // Helper lookups & finance math
@@ -1412,25 +1415,68 @@ import {
     return `${sym}${val.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
   }
 
-  function repStats(repId) {
-    const distributed = state.distributions.filter(d => d.repId === repId).reduce((s, d) => s + d.amount, 0);
-    const reported = state.repReports.filter(r => r.repId === repId).reduce((s, r) => s + r.amount, 0);
-    const acts = state.activities.filter(a => a.repId === repId);
-    const approved = acts.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
-    const pending = acts.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
-    const rejected = acts.filter(a => a.status === "rejected").reduce((s, a) => s + a.amount, 0);
-    const received = Math.max(distributed, reported);
-    const available = received - approved - pending;
-    return { distributed, reported, received, approved, pending, rejected, available, count: acts.length };
+  // Report Generation Period helpers
+  function hasPeriodFilter() {
+    return Boolean(ui.dateFrom || ui.dateTo);
+  }
+  function inPeriod(dateStr) {
+    if (!hasPeriodFilter()) return true;
+    const d = String(dateStr || "").slice(0, 10);
+    if (!d) return false;
+    if (ui.dateFrom && d < ui.dateFrom) return false;
+    if (ui.dateTo && d > ui.dateTo) return false;
+    return true;
+  }
+  function upToPeriodEnd(dateStr) {
+    if (!ui.dateTo) return true;
+    const d = String(dateStr || "").slice(0, 10);
+    if (!d) return true;
+    return d <= ui.dateTo;
+  }
+  function periodDisplayLabel() {
+    if (ui.dateFrom && ui.dateTo) return `${ui.dateFrom} to ${ui.dateTo}`;
+    if (ui.dateFrom) return `From ${ui.dateFrom}`;
+    if (ui.dateTo) return `Up to ${ui.dateTo}`;
+    return "";
+  }
+  function periodFileSuffix() {
+    if (!hasPeriodFilter()) return "";
+    return `_${ui.dateFrom || "start"}_to_${ui.dateTo || "end"}`;
+  }
+  function fmtIsoLocal(dt) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const d = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
   }
 
-  function managerStats(mgrId) {
-    const given = state.allocations.filter(a => a.managerId === mgrId).reduce((s, a) => s + a.amount, 0);
-    const distributed = state.distributions.filter(d => d.managerId === mgrId).reduce((s, d) => s + d.amount, 0);
+  function repStats(repId, usePeriod = false) {
+    const periodOn = usePeriod && hasPeriodFilter();
+    const dists = state.distributions.filter(d => d.repId === repId && (!periodOn || upToPeriodEnd(d.date)));
+    const rpts = state.repReports.filter(r => r.repId === repId && (!periodOn || upToPeriodEnd(r.date)));
+    const distributed = dists.reduce((s, d) => s + d.amount, 0);
+    const reported = rpts.reduce((s, r) => s + r.amount, 0);
+    const allRepActs = state.activities.filter(a => a.repId === repId);
+    const periodActs = periodOn ? allRepActs.filter(a => inPeriod(a.date)) : allRepActs;
+    const approved = periodActs.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
+    const pending = periodActs.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
+    const rejected = periodActs.filter(a => a.status === "rejected").reduce((s, a) => s + a.amount, 0);
+    const cumActs = periodOn ? allRepActs.filter(a => upToPeriodEnd(a.date)) : allRepActs;
+    const cumApproved = cumActs.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
+    const cumPending = cumActs.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
+    const received = Math.max(distributed, reported);
+    const available = received - cumApproved - cumPending;
+    return { distributed, reported, received, approved, pending, rejected, available, count: periodActs.length };
+  }
+
+  function managerStats(mgrId, usePeriod = false) {
+    const periodOn = usePeriod && hasPeriodFilter();
+    const given = state.allocations.filter(a => a.managerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
+    const distributed = state.distributions.filter(d => d.managerId === mgrId && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + d.amount, 0);
     const myReps = state.reps.filter(r => r.managerId === mgrId);
     let repReceived = 0, approved = 0, pending = 0, repAvail = 0;
     myReps.forEach(r => {
-      const rs = repStats(r.id);
+      const rs = repStats(r.id, usePeriod);
       repReceived += rs.received;
       approved += rs.approved;
       pending += rs.pending;
@@ -1489,16 +1535,20 @@ import {
     if (ui.drillActivity !== "all") {
       activities = activities.filter(a => a.activityType === ui.drillActivity);
     }
+    const periodOn = hasPeriodFilter();
+    if (periodOn) {
+      activities = activities.filter(a => inPeriod(a.date));
+    }
 
     const repIds = new Set(reps.map(r => r.id));
     const mgrIds = new Set(managers.map(m => m.id));
-    const given = state.allocations.filter(a => mgrIds.has(a.managerId)).reduce((s, a) => s + a.amount, 0);
-    const distributed = state.distributions.filter(d => repIds.has(d.repId)).reduce((s, d) => s + d.amount, 0);
+    const given = state.allocations.filter(a => mgrIds.has(a.managerId) && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
+    const distributed = state.distributions.filter(d => repIds.has(d.repId) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + d.amount, 0);
     const approved = activities.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
     const pending = activities.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
     const undistributed = given - distributed;
-    const allRepApproved = state.activities.filter(a => repIds.has(a.repId) && a.status === "approved").reduce((s, a) => s + a.amount, 0);
-    const allRepPending = state.activities.filter(a => repIds.has(a.repId) && a.status === "pending").reduce((s, a) => s + a.amount, 0);
+    const allRepApproved = state.activities.filter(a => repIds.has(a.repId) && a.status === "approved" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
+    const allRepPending = state.activities.filter(a => repIds.has(a.repId) && a.status === "pending" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
     const finalBalance = given - allRepApproved - allRepPending;
 
     return { teams, managers, reps, activities, given, distributed, undistributed, approved, pending, finalBalance };
@@ -1609,6 +1659,110 @@ import {
       `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Close</button>`,
       false
     );
+  }
+
+  // ==================== ONE-CLICK PRE-FILLED EMAIL TO MANAGER ====================
+  function getLiveAppUrl() {
+    try {
+      if (window.location.protocol === "https:") {
+        return window.location.origin + window.location.pathname;
+      }
+    } catch (e) { /* ignore */ }
+    return "https://kannanmicrolabs-svg.github.io/exp/";
+  }
+
+  function triggerMailto(toEmail, subject, body, mgrName) {
+    const cleanTo = String(toEmail || "").trim();
+    const url = `mailto:${encodeURIComponent(cleanTo)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const link = document.createElement("a");
+    link.href = url;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    if (!cleanTo) {
+      toast(`Email opened! Tip: Save ${mgrName || "the manager"}'s email in Settings → Manager (Approver) Emails to auto-fill To:.`, "warn");
+    } else {
+      toast(`Opening email app addressed to ${cleanTo}…`);
+    }
+  }
+
+  function emailActivityToManager(a) {
+    if (!a) return;
+    const r = getRep(a.repId);
+    const m = getManager(a.managerId);
+    const t = getTeam(a.teamId);
+    const c = getCountry(a.countryId);
+    const rs = repStats(a.repId);
+    const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+    const mgrName = m?.name || "Manager";
+    const subject = `[CRM Approval Needed] ${actLabel} — ${r?.name || a.repId} (${r?.code || ""}) · ${fmtMoney(a.amount, a.countryId)}`;
+    const body = [
+      `Hello ${mgrName},`,
+      ``,
+      `Please review and validate the following CRM activity report:`,
+      ``,
+      `Activity ID: ${a.id}`,
+      `Date: ${a.date}`,
+      `Activity: ${actLabel}`,
+      `Medical Rep: ${r?.name || ""} (${r?.code || ""})${r?.hq ? " — HQ: " + r.hq : ""}`,
+      `Country / Team: ${c?.name || ""} / ${t?.name || ""}`,
+      `Stakeholder (${a.stakeholderType || "Stakeholder"}): ${a.stakeholderName || ""}`,
+      `Amount / Value: ${fmtMoney(a.amount, a.countryId)}`,
+      `Status: ${String(a.status || "").toUpperCase()}`,
+      `Details / Notes: ${a.notes || "-"}`,
+      a.rejectReason ? `Rejection Reason: ${a.rejectReason}` : null,
+      ``,
+      `Rep Balance Summary:`,
+      `- Funds Received: ${fmtMoney(rs.received, a.countryId)}`,
+      `- Approved Spend: ${fmtMoney(rs.approved, a.countryId)}`,
+      `- Pending Approval: ${fmtMoney(rs.pending, a.countryId)}`,
+      `- Available Balance: ${fmtMoney(rs.available, a.countryId)}`,
+      ``,
+      `Bill / Receipt Photo & Activity Event Photo are attached inside the app.`,
+      `Open App to View Photos & Approve:`,
+      getLiveAppUrl()
+    ].filter(line => line !== null).join("\n");
+    triggerMailto(m?.email || "", subject, body, mgrName);
+  }
+
+  function emailRepSummaryToManager(rep, acts) {
+    if (!rep) return;
+    const m = getManager(rep.managerId);
+    const t = getTeam(rep.teamId);
+    const c = getCountry(rep.countryId);
+    const rs = repStats(rep.id);
+    const mgrName = m?.name || "Manager";
+    const sorted = (acts || []).slice().sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")));
+    const shown = sorted.slice(0, 10);
+    const subject = `[CRM Activity Summary] ${rep.name} (${rep.code}) — ${sorted.length} Activities`;
+    const listLines = shown.length
+      ? shown.map((a, idx) => {
+          const al = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+          return `${idx + 1}. ${a.date} | ${al} | ${a.stakeholderName || "-"} | ${fmtMoney(a.amount, a.countryId)} | ${String(a.status || "").toUpperCase()}`;
+        })
+      : ["(No activities recorded yet)"];
+    if (sorted.length > 10) listLines.push(`... and ${sorted.length - 10} more activities in the app.`);
+
+    const body = [
+      `Hello ${mgrName},`,
+      ``,
+      `Here is the CRM activity summary for ${rep.name} (${rep.code})${rep.hq ? " — HQ: " + rep.hq : ""}:`,
+      `Country / Team: ${c?.name || ""} / ${t?.name || ""}`,
+      ``,
+      `Balance Summary:`,
+      `- Funds Received: ${fmtMoney(rs.received, rep.countryId)}`,
+      `- Approved Spend: ${fmtMoney(rs.approved, rep.countryId)}`,
+      `- Pending Approval: ${fmtMoney(rs.pending, rep.countryId)}`,
+      `- Available Balance: ${fmtMoney(rs.available, rep.countryId)}`,
+      ``,
+      `Activities (${sorted.length} total):`,
+      ...listLines,
+      ``,
+      `Open App to View All Photos & Approve:`,
+      getLiveAppUrl()
+    ].join("\n");
+    triggerMailto(m?.email || "", subject, body, mgrName);
   }
 
   // Complete Activity Report Modal — grouped by each Medical Rep (with photos & balances)
@@ -1822,7 +1976,8 @@ import {
     `;
 
     const footHtml = `
-      <button class="btn btn-primary" id="btnSaPrintOne">Print This Activity (with Photos)</button>
+      <button class="btn btn-primary" id="btnSaEmailMgr">✉ Email Manager</button>
+      <button class="btn btn-secondary" id="btnSaPrintOne">Print This Activity (with Photos)</button>
       <button class="btn btn-secondary" id="btnSaPrintRep">Print Rep Complete Report (with Photos)</button>
       <button class="btn btn-secondary" id="btnSaRepCsv">Export Rep CSV</button>
       <button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Close</button>
@@ -1836,6 +1991,7 @@ import {
     mb.querySelectorAll("[data-jump-act]").forEach(tr => {
       tr.onclick = () => openSingleActivityReportModal(tr.dataset.jumpAct);
     });
+    document.getElementById("btnSaEmailMgr").onclick = () => emailActivityToManager(a);
     document.getElementById("btnSaPrintOne").onclick = () => {
       printActivityReport(
         [a],
@@ -1860,14 +2016,19 @@ import {
     const c = getCountry(rep.countryId);
     const t = getTeam(rep.teamId);
     const m = getManager(rep.managerId);
-    const rs = repStats(rep.id);
-    const acts = state.activities.filter(a => a.repId === rep.id).sort((a, b) => b.date.localeCompare(a.date));
-    const funds = state.distributions.filter(d => d.repId === rep.id).sort((a, b) => b.date.localeCompare(a.date));
-    const repsLogs = state.repReports.filter(d => d.repId === rep.id).sort((a, b) => b.date.localeCompare(a.date));
+    const periodOn = hasPeriodFilter();
+    const rs = repStats(rep.id, true);
+    const acts = state.activities.filter(a => a.repId === rep.id && (!periodOn || inPeriod(a.date))).sort((a, b) => b.date.localeCompare(a.date));
+    const funds = state.distributions.filter(d => d.repId === rep.id && (!periodOn || upToPeriodEnd(d.date))).sort((a, b) => b.date.localeCompare(a.date));
+    const repsLogs = state.repReports.filter(d => d.repId === rep.id && (!periodOn || upToPeriodEnd(d.date))).sort((a, b) => b.date.localeCompare(a.date));
 
     document.getElementById("drawerTitle").textContent = `${rep.name} (${rep.code})`;
-    document.getElementById("drawerSub").textContent = `${c?.name} · ${t?.name}${rep.hq ? ` · HQ: ${rep.hq}` : ""}${rep.status ? ` · ${rep.status}` : ""} · Manager: ${m?.name}`;
+    document.getElementById("drawerSub").textContent = `${c?.name} · ${t?.name}${rep.hq ? ` · HQ: ${rep.hq}` : ""}${rep.status ? ` · ${rep.status}` : ""} · Manager: ${m?.name}${periodOn ? ` · Period: ${periodDisplayLabel()}` : ""}`;
     document.getElementById("drawerBody").innerHTML = `
+      ${periodOn ? `<div class="notice" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:12px;">
+        <span><strong>Report Period:</strong> ${escHtml(periodDisplayLabel())} (closing balance as of period end)</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="drawerClearPeriodBtn">Clear Period</button>
+      </div>` : ""}
       <div class="balance-strip" style="grid-template-columns:repeat(2,1fr); margin-bottom:16px;">
         <div class="bal-item"><span>Funds Received</span><strong class="num">${fmtMoney(rs.received, rep.countryId)}</strong></div>
         <div class="bal-item"><span>Available Balance</span><strong class="num">${fmtMoney(rs.available, rep.countryId)}</strong></div>
@@ -1878,6 +2039,7 @@ import {
       <div class="flex-between mb-16" style="flex-wrap:wrap; gap:8px;">
         <strong class="small muted">FUND RECEIPTS &amp; ADVANCES (${funds.length})</strong>
         <div class="flex-center" style="flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" id="drawerEmailMgrBtn" title="Open pre-filled email summary to Manager">✉ Email Manager</button>
           <button class="btn btn-secondary btn-sm" id="drawerExportCsvBtn" title="Download Excel-ready CSV of all activities by this rep">Activity CSV</button>
           <button class="btn btn-secondary btn-sm" id="drawerPrintBtn" title="Print or Save as PDF">Print / PDF</button>
           <button class="btn btn-primary btn-sm" id="drawerSubmitActBtn">+ Submit Activity for Rep</button>
@@ -1916,21 +2078,34 @@ import {
               <img src="${a.activityPhoto}" alt="Activity photo" style="height:82px;"/><div class="photo-caption">ACTIVITY PHOTO</div>
             </div>
           </div>
-          <div style="margin-top:8px; text-align:right;">
+          <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" data-email-act="${a.id}">✉ Email Manager</button>
             <button class="btn btn-secondary btn-sm" data-open-act="${a.id}">Full Report / Print</button>
           </div>
         </div>
       `).join("") : `<div class="card empty-state">No CRM activities submitted yet.</div>`}
     `;
     document.getElementById("drawerBackdrop").classList.add("open");
+    const drawerClrPeriod = document.getElementById("drawerClearPeriodBtn");
+    if (drawerClrPeriod) {
+      drawerClrPeriod.onclick = () => {
+        ui.dateFrom = "";
+        ui.dateTo = "";
+        openRepDrawer(rep.id);
+        render();
+      };
+    }
+    document.getElementById("drawerEmailMgrBtn").onclick = () => {
+      emailRepSummaryToManager(rep, acts);
+    };
     document.getElementById("drawerExportCsvBtn").onclick = () => {
-      exportActivitiesCsv(acts, `${rep.code}_${rep.name}`);
+      exportActivitiesCsv(acts, `${rep.code}_${rep.name}${periodFileSuffix()}`);
     };
     document.getElementById("drawerPrintBtn").onclick = () => {
       printActivityReport(
         acts,
         `Delegate Activity Report — ${rep.name} (${rep.code})`,
-        `${c?.name || ""} · ${t?.name || ""}${rep.hq ? ` · HQ: ${rep.hq}` : ""} · Supervisor: ${m?.name || ""}`
+        `${c?.name || ""} · ${t?.name || ""}${rep.hq ? ` · HQ: ${rep.hq}` : ""} · Supervisor: ${m?.name || ""}${hasPeriodFilter() ? ` · Period: ${periodDisplayLabel()}` : ""}`
       );
     };
     document.getElementById("drawerSubmitActBtn").onclick = () => {
@@ -1947,6 +2122,12 @@ import {
       el.onclick = () => {
         document.getElementById("drawerBackdrop").classList.remove("open");
         openSingleActivityReportModal(el.dataset.openAct);
+      };
+    });
+    document.getElementById("drawerBody").querySelectorAll("[data-email-act]").forEach(el => {
+      el.onclick = () => {
+        const act = state.activities.find(x => x.id === el.dataset.emailAct);
+        if (act) emailActivityToManager(act);
       };
     });
   }
@@ -2005,6 +2186,26 @@ import {
             ${state.activityTypes.map(a => `<option value="${escHtml(a)}" ${ui.drillActivity === a ? "selected" : ""}>${escHtml(a)}</option>`).join("")}
           </select>
         </div>` : ""}
+        <div class="filter-group" style="min-width:138px;">
+          <label>Period From</label>
+          <input type="date" id="fDateFrom" value="${escHtml(ui.dateFrom || "")}" />
+        </div>
+        <div class="filter-group" style="min-width:138px;">
+          <label>Period To</label>
+          <input type="date" id="fDateTo" value="${escHtml(ui.dateTo || "")}" />
+        </div>
+        <div class="filter-group" style="min-width:135px;">
+          <label>Quick Period</label>
+          <select id="fPeriodPreset">
+            <option value="">Custom / Select…</option>
+            <option value="all">All Dates</option>
+            <option value="thisMonth">This Month</option>
+            <option value="lastMonth">Last Month</option>
+            <option value="last30">Last 30 Days</option>
+            <option value="thisQuarter">This Quarter</option>
+            <option value="thisYear">This Year</option>
+          </select>
+        </div>
         <div class="filter-spacer"></div>
         <button class="btn btn-secondary btn-sm" id="btnResetFilters">Reset Filters</button>
       </div>
@@ -2017,13 +2218,58 @@ import {
     const fm = document.getElementById("fManager");
     const fr = document.getElementById("fRep");
     const fa = document.getElementById("fActivity");
+    const ff = document.getElementById("fDateFrom");
+    const fto = document.getElementById("fDateTo");
+    const fp = document.getElementById("fPeriodPreset");
     if (fc) fc.onchange = () => { ui.drillCountry = fc.value; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; render(); };
     if (ft) ft.onchange = () => { ui.drillTeam = ft.value; ui.drillManager = "all"; ui.drillRep = "all"; render(); };
     if (fm) fm.onchange = () => { ui.drillManager = fm.value; ui.drillRep = "all"; render(); };
     if (fr) fr.onchange = () => { ui.drillRep = fr.value; render(); };
     if (fa) fa.onchange = () => { ui.drillActivity = fa.value; render(); };
+    const applyDateRange = () => {
+      if (ui.dateFrom && ui.dateTo && ui.dateFrom > ui.dateTo) {
+        const tmp = ui.dateFrom;
+        ui.dateFrom = ui.dateTo;
+        ui.dateTo = tmp;
+        toast("Swapped Period From / To dates to keep range valid.");
+      }
+      render();
+    };
+    if (ff) ff.onchange = () => { ui.dateFrom = ff.value; applyDateRange(); };
+    if (fto) fto.onchange = () => { ui.dateTo = fto.value; applyDateRange(); };
+    if (fp) fp.onchange = () => {
+      const val = fp.value;
+      const now = new Date();
+      const y = now.getFullYear(), m = now.getMonth();
+      if (val === "all") {
+        ui.dateFrom = ""; ui.dateTo = "";
+      } else if (val === "thisMonth") {
+        ui.dateFrom = fmtIsoLocal(new Date(y, m, 1));
+        ui.dateTo = fmtIsoLocal(new Date(y, m + 1, 0));
+      } else if (val === "lastMonth") {
+        ui.dateFrom = fmtIsoLocal(new Date(y, m - 1, 1));
+        ui.dateTo = fmtIsoLocal(new Date(y, m, 0));
+      } else if (val === "last30") {
+        const start = new Date(now);
+        start.setDate(start.getDate() - 29);
+        ui.dateFrom = fmtIsoLocal(start);
+        ui.dateTo = fmtIsoLocal(now);
+      } else if (val === "thisQuarter") {
+        const qStart = Math.floor(m / 3) * 3;
+        ui.dateFrom = fmtIsoLocal(new Date(y, qStart, 1));
+        ui.dateTo = fmtIsoLocal(new Date(y, qStart + 3, 0));
+      } else if (val === "thisYear") {
+        ui.dateFrom = `${y}-01-01`;
+        ui.dateTo = `${y}-12-31`;
+      }
+      render();
+    };
     const rst = document.getElementById("btnResetFilters");
-    if (rst) rst.onclick = () => { ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all"; render(); };
+    if (rst) rst.onclick = () => {
+      ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all";
+      ui.dateFrom = ""; ui.dateTo = "";
+      render();
+    };
   }
 
   // Grouped SVG Distribution Chart
@@ -2114,26 +2360,26 @@ import {
         const cMgrs = sc.managers.filter(m => m.countryId === c.id);
         let given = 0, distributed = 0, spent = 0, pending = 0, balance = 0;
         cMgrs.forEach(m => {
-          const ms = managerStats(m.id);
+          const ms = managerStats(m.id, true);
           given += ms.given; distributed += ms.distributed; spent += ms.approved; pending += ms.pending; balance += ms.totalFinalBalance;
         });
         return { label: c.name, shortLabel: c.name, sub: `${cMgrs.length} teams`, countryId: c.id, given, distributed, spent, pending, balance };
       });
     } else if (ui.chartLevel === "team") {
       chartItems = sc.teams.map(t => {
-        const ms = managerStats(t.managerId);
+        const ms = managerStats(t.managerId, true);
         const c = getCountry(t.countryId);
         return { label: t.name, shortLabel: t.name, sub: `${c?.name} · ${ms.repCount} reps`, countryId: t.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else if (ui.chartLevel === "manager") {
       chartItems = sc.managers.map(m => {
-        const ms = managerStats(m.id);
+        const ms = managerStats(m.id, true);
         const t = getTeam(m.teamId);
         return { label: m.name, shortLabel: m.name.split(" ")[0], sub: `${t?.name}`, countryId: m.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else {
       chartItems = sc.reps.map(r => {
-        const rs = repStats(r.id);
+        const rs = repStats(r.id, true);
         return { label: `${r.code} ${r.name}`, shortLabel: r.code, sub: getTeam(r.teamId)?.name, countryId: r.countryId, given: rs.received, distributed: rs.received, spent: rs.approved, pending: rs.pending, balance: rs.available };
       }).sort((a, b) => (b.spent + b.pending) - (a.spent + a.pending));
     }
@@ -2159,7 +2405,7 @@ import {
         const cMgrs = state.managers.filter(m => m.countryId === c.id);
         let given = 0, dist = 0, appr = 0, pend = 0, bal = 0, rc = 0;
         cMgrs.forEach(m => {
-          const ms = managerStats(m.id);
+          const ms = managerStats(m.id, true);
           given += ms.given; dist += ms.distributed; appr += ms.approved; pend += ms.pending; bal += ms.totalFinalBalance; rc += ms.repCount;
         });
         const pctS = given ? (appr / given) * 100 : 0;
@@ -2181,7 +2427,7 @@ import {
       drillHead = "<tr><th>Team</th><th>Manager</th><th class='text-center'>Reps</th><th class='text-right'>Fund Given</th><th class='text-right'>Distributed</th><th class='text-right'>Undistributed</th><th class='text-right'>Approved</th><th class='text-right'>Pending</th><th class='text-right'>Final Balance</th></tr>";
       drillBody = sc.teams.map(t => {
         const m = getManager(t.managerId);
-        const ms = managerStats(t.managerId);
+        const ms = managerStats(t.managerId, true);
         return `<tr class="clickable" data-drill-t="${t.id}">
           <td><strong>${escHtml(t.name)}</strong><div class="small muted">${escHtml(getCountry(t.countryId)?.name)}</div></td>
           <td>${escHtml(m?.name)}</td>
@@ -2198,7 +2444,7 @@ import {
       drillTitle = "Medical Rep-Wise Balances (Click a Rep for Full Ledger & Photos)";
       drillHead = "<tr><th>Code</th><th>Medical Rep</th><th>Team</th><th class='text-right'>Funds Received</th><th class='text-right'>Approved Spend</th><th class='text-right'>Pending</th><th class='text-right'>Available Balance</th><th class='text-center'>Activities</th></tr>";
       drillBody = sc.reps.map(r => {
-        const rs = repStats(r.id);
+        const rs = repStats(r.id, true);
         return `<tr class="clickable" data-open-rep="${r.id}">
           <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
           <td><strong>${escHtml(r.name)}</strong>${r.status && r.status !== "Active" ? ` <span class="badge badge-pending">${escHtml(r.status)}</span>` : ""}${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}</td>
@@ -2348,8 +2594,9 @@ import {
   // ==================== VIEW: MANAGER-WISE REPORTS ====================
   function renderReports(el) {
     const sc = filteredScope();
+    const periodOn = hasPeriodFilter();
     const rows = sc.managers.map(m => {
-      const ms = managerStats(m.id);
+      const ms = managerStats(m.id, true);
       const t = getTeam(m.teamId);
       const c = getCountry(m.countryId);
       const pctSpent = ms.given ? (ms.approved / ms.given) * 100 : 0;
@@ -2390,7 +2637,7 @@ import {
                   <thead><tr><th>Code</th><th>Medical Rep</th><th class="text-right">Distributed / Received</th><th class="text-right">Approved Spend</th><th class="text-right">Pending</th><th class="text-right">Final Rep Balance</th><th class="text-center">Action</th></tr></thead>
                   <tbody>
                     ${myReps.map(r => {
-                      const rs = repStats(r.id);
+                      const rs = repStats(r.id, true);
                       return `<tr>
                         <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
                         <td class="fw-600">${escHtml(r.name)}${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}${r.status && r.status !== "Active" ? ` <span class="badge badge-pending">${escHtml(r.status)}</span>` : ""}</td>
@@ -2417,13 +2664,13 @@ import {
       ${renderFilterBar(false)}
       <div class="notice">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        Click any <strong>Manager row</strong> below to expand and inspect exact funds distributed to every medical rep and each rep's final balance.
+        <span>Click any <strong>Manager row</strong> below to expand and inspect exact funds distributed to every medical rep and each rep's final balance.${periodOn ? " <strong>Approved &amp; Pending reflect the selected period; Final Balance reflects closing balance as of period end.</strong>" : ""}</span>
       </div>
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Overall Manager-Wise Fund Distribution &amp; Balance Report</h2>
-            <div class="card-sub">${sc.managers.length} managers · Total Final Balance: <strong>${fmtMoney(sc.finalBalance, ui.drillCountry)}</strong></div>
+            <h2 class="card-title">Overall Manager-Wise Fund Distribution &amp; Balance Report <span class="badge ${periodOn ? "badge-teal" : "badge-slate"}">${periodOn ? `Period: ${escHtml(periodDisplayLabel())}` : "All Dates"}</span></h2>
+            <div class="card-sub">${sc.managers.length} managers · ${sc.activities.length} activities in period · Total Final Balance: <strong>${fmtMoney(sc.finalBalance, ui.drillCountry)}</strong></div>
           </div>
           <div class="flex-center" style="flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="btnExportActCsv">
@@ -2468,8 +2715,8 @@ import {
         e.stopPropagation();
         const r = getRep(btn.dataset.exportRep);
         if (!r) return;
-        const repActs = state.activities.filter(a => a.repId === r.id);
-        exportActivitiesCsv(repActs, `${r.code}_${r.name}`);
+        const repActs = state.activities.filter(a => a.repId === r.id && inPeriod(a.date));
+        exportActivitiesCsv(repActs, `${r.code}_${r.name}${periodFileSuffix()}`);
       };
     });
     document.getElementById("btnExportActCsv").onclick = () => exportActivitiesCsv(sc.activities, scopeExportLabel());
@@ -2490,23 +2737,21 @@ import {
   }
 
   function scopeExportLabel() {
+    let base = "all_activities";
     if (ui.drillRep !== "all") {
       const r = getRep(ui.drillRep);
-      if (r) return `${r.code}_${r.name}`;
-    }
-    if (ui.drillManager !== "all") {
+      if (r) base = `${r.code}_${r.name}`;
+    } else if (ui.drillManager !== "all") {
       const m = getManager(ui.drillManager);
-      if (m) return `Supervisor_${m.name}`;
-    }
-    if (ui.drillTeam !== "all") {
+      if (m) base = `Supervisor_${m.name}`;
+    } else if (ui.drillTeam !== "all") {
       const t = getTeam(ui.drillTeam);
-      if (t) return t.name;
-    }
-    if (ui.drillCountry !== "all") {
+      if (t) base = t.name;
+    } else if (ui.drillCountry !== "all") {
       const c = getCountry(ui.drillCountry);
-      if (c) return c.name;
+      if (c) base = c.name;
     }
-    return "all_activities";
+    return `${base}${periodFileSuffix()}`;
   }
 
   function scopeSubtitle() {
@@ -2520,6 +2765,7 @@ import {
       if (r) parts.push(`Delegate: ${r.name} (${r.code})`);
     }
     if (ui.drillActivity !== "all") parts.push(`Activity: ${ui.drillActivity}`);
+    if (hasPeriodFilter()) parts.push(`Period: ${periodDisplayLabel()}`);
     return parts.filter(Boolean).join(" · ");
   }
 
@@ -2812,20 +3058,21 @@ import {
 
   function exportManagerReportCsv() {
     const sc = filteredScope();
-    const header = ["Country", "Team", "Manager", "RepCode", "RepName", "ManagerFundGiven", "ManagerUndistributed", "RepReceived", "RepApprovedSpend", "RepPending", "RepFinalBalance"];
+    const pLabel = hasPeriodFilter() ? periodDisplayLabel() : "All Dates";
+    const header = ["ReportPeriod", "Country", "Team", "Manager", "RepCode", "RepName", "ManagerFundGiven", "ManagerUndistributed", "RepReceived", "RepApprovedSpend", "RepPending", "RepFinalBalance"];
     const lines = [header.map(csvCell).join(",")];
     sc.managers.forEach(m => {
-      const ms = managerStats(m.id);
+      const ms = managerStats(m.id, true);
       const c = getCountry(m.countryId)?.name || "";
       const t = getTeam(m.teamId)?.name || "";
       state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep)).forEach(r => {
-        const rs = repStats(r.id);
-        lines.push([c, t, m.name, r.code, r.name, ms.given, ms.undistributed, rs.received, rs.approved, rs.pending, rs.available]
+        const rs = repStats(r.id, true);
+        lines.push([pLabel, c, t, m.name, r.code, r.name, ms.given, ms.undistributed, rs.received, rs.approved, rs.pending, rs.available]
           .map(csvCell).join(","));
       });
     });
-    downloadCsvFile(lines, `pharmacrm_manager_summary_${new Date().toISOString().slice(0, 10)}.csv`);
-    toast("Manager Summary CSV exported.");
+    downloadCsvFile(lines, `pharmacrm_manager_summary${periodFileSuffix()}_${new Date().toISOString().slice(0, 10)}.csv`);
+    toast(`Manager Summary CSV exported (${pLabel}).`);
   }
 
   // ==================== VIEW: MANAGER VALIDATION ====================
@@ -2897,6 +3144,7 @@ import {
             </div>
             <div class="approval-foot">
               <button class="btn btn-ghost btn-sm" data-open-rep="${a.repId}">Rep Balance</button>
+              <button class="btn btn-secondary btn-sm" data-email-act="${a.id}" title="Open pre-filled email to assigned Manager">✉ Email</button>
               <button class="btn btn-secondary btn-sm" data-open-act="${a.id}" style="margin-right:auto;">Full Report / Print</button>
               ${a.status === "pending" && canValidate ? `
                 <button class="btn btn-rose btn-sm" data-reject="${a.id}">Reject &amp; Refund</button>
@@ -2914,6 +3162,12 @@ import {
     const btnAppPrint = document.getElementById("btnApprovalsPrint");
     if (btnAppPrint) btnAppPrint.onclick = () => printActivityReport(sc.activities, "CRM Activity Validation Report", scopeSubtitle());
     el.querySelectorAll("[data-open-act]").forEach(b => { b.onclick = () => openSingleActivityReportModal(b.dataset.openAct); });
+    el.querySelectorAll("[data-email-act]").forEach(b => {
+      b.onclick = () => {
+        const act = state.activities.find(x => x.id === b.dataset.emailAct);
+        if (act) emailActivityToManager(act);
+      };
+    });
     el.querySelectorAll("[data-atab]").forEach(b => { b.onclick = () => { ui.approvalTab = b.dataset.atab; render(); }; });
     el.querySelectorAll("[data-lightbox]").forEach(tile => { tile.onclick = () => openLightbox(tile.dataset.lightbox, tile.dataset.lbtitle); });
     el.querySelectorAll("[data-open-rep]").forEach(b => { b.onclick = () => openRepDrawer(b.dataset.openRep); });
@@ -3392,6 +3646,29 @@ import {
       updateGlobalChrome();
       toast(`Submitted ${newAct.id}! ${fmtMoney(amt, r.countryId)} auto-deducted (pending manager approval).`);
       render();
+
+      const mgr = getManager(r.managerId);
+      const mgrLabel = mgr?.name || "Manager";
+      const actLabel = otherText ? `${actType} ${otherText}` : actType;
+      openModal(
+        `Activity Submitted — ${newAct.id}`,
+        `<div class="notice" style="margin-bottom:12px;">
+          <div>
+            <strong>${escHtml(actLabel)}</strong> (${fmtMoney(amt, r.countryId)}) has been saved and auto-deducted from <strong>${escHtml(r.name)}</strong>'s balance (Pending Manager Approval).
+          </div>
+        </div>
+        <div class="small muted" style="line-height:1.6;">
+          <div><strong>Approving Manager:</strong> ${escHtml(mgrLabel)}${mgr?.email ? ` (${escHtml(mgr.email)})` : " <em>(no email saved yet — add in Settings → Manager Emails)</em>"}</div>
+          <div><strong>Stakeholder:</strong> ${escHtml(newAct.stakeholderType)} — ${escHtml(newAct.stakeholderName)}</div>
+          <div style="margin-top:8px;">Tap the button below to open Gmail / Mail pre-filled with this complete activity report addressed to <strong>${escHtml(mgrLabel)}</strong>.</div>
+        </div>`,
+        `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Done</button>
+         <button type="button" class="btn btn-primary" id="btnPostSubmitEmail">✉ Email Report to ${escHtml(mgrLabel)} (Approver)</button>`
+      );
+      document.getElementById("btnPostSubmitEmail").onclick = () => {
+        emailActivityToManager(newAct);
+        closeModal();
+      };
     };
   }
 
@@ -3441,18 +3718,139 @@ import {
 
       <div class="card mb-16">
         <div class="card-header">
-          <div><h2 class="card-title">Add New Team (Scale to 10+ Teams per Country)</h2><div class="card-sub">Creates a new team and assigns its validating manager</div></div>
+          <div><h2 class="card-title">Teams &amp; Managers (${state.teams.length})</h2><div class="card-sub">Create new teams (10+ per country), edit team/manager details, or delete empty teams</div></div>
         </div>
-        <form class="card-body" id="formAddTeam">
-          <div class="form-grid" style="grid-template-columns: 1fr 1.2fr 1.2fr auto; align-items:end;">
-            <div class="form-field"><label>Country</label>
-              <select id="ntCountry">${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)} (${state.teams.filter(t => t.countryId === c.id).length} teams)</option>`).join("")}</select>
+        <div class="card-body">
+          <form id="formAddTeam" style="margin-bottom:16px; padding-bottom:16px; border-bottom:1px solid var(--border);">
+            <div class="form-grid" style="grid-template-columns: 1fr 1.1fr 1.1fr 1.2fr auto; align-items:end;">
+              <div class="form-field"><label>Country</label>
+                <select id="ntCountry">${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)} (${state.teams.filter(t => t.countryId === c.id).length} teams)</option>`).join("")}</select>
+              </div>
+              <div class="form-field"><label>Team Name</label><input type="text" id="ntName" placeholder="e.g., Immunology Team" required /></div>
+              <div class="form-field"><label>Manager Name</label><input type="text" id="ntManager" placeholder="e.g., Dr. Samir Haddad" required /></div>
+              <div class="form-field"><label>Manager Email (Approver)</label><input type="email" id="ntManagerEmail" placeholder="manager@company.com" /></div>
+              <button class="btn btn-primary" type="submit">+ Create Team</button>
             </div>
-            <div class="form-field"><label>Team Name</label><input type="text" id="ntName" placeholder="e.g., Immunology Team" required /></div>
-            <div class="form-field"><label>Manager Name</label><input type="text" id="ntManager" placeholder="e.g., Dr. Samir Haddad" required /></div>
-            <button class="btn btn-primary" type="submit">+ Create Team</button>
+          </form>
+          <div class="table-wrap card" style="max-height:220px; overflow-y:auto;">
+            <table>
+              <thead style="position:sticky; top:0; z-index:2;">
+                <tr>
+                  <th>Country</th>
+                  <th>Team Name</th>
+                  <th>Manager</th>
+                  <th>Manager Email</th>
+                  <th class="text-center">Reps</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${state.teams.map(t => {
+                  const c = getCountry(t.countryId);
+                  const m = getManager(t.managerId);
+                  const repCount = state.reps.filter(r => r.teamId === t.id).length;
+                  return `<tr>
+                    <td>${escHtml(c?.name || "")}</td>
+                    <td><strong>${escHtml(t.name)}</strong></td>
+                    <td>${escHtml(m?.name || "—")}${m?.empId || m?.hq ? `<div class="small muted">${escHtml([m?.empId, m?.hq].filter(Boolean).join(" · "))}</div>` : ""}</td>
+                    <td class="small muted">${escHtml(m?.email || "—")}</td>
+                    <td class="text-center num">${repCount}</td>
+                    <td class="text-right" style="white-space:nowrap;">
+                      <button type="button" class="btn btn-secondary btn-sm" data-edit-team="${escHtml(t.id)}">Edit</button>
+                      <button type="button" class="btn btn-ghost btn-sm" data-del-team="${escHtml(t.id)}" style="color:var(--rose)">Delete</button>
+                    </td>
+                  </tr>`;
+                }).join("") || `<tr><td colspan="6" class="empty-state">No teams configured yet.</td></tr>`}
+              </tbody>
+            </table>
           </div>
-        </form>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-header">
+          <div><h2 class="card-title">Manager (Approver) Emails</h2><div class="card-sub">Auto-fills the "To:" address when a rep taps ✉ Email Manager after submitting an activity</div></div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveMgrEmails">Save All Manager Emails</button>
+        </div>
+        <div class="card-body" style="max-height:280px; overflow-y:auto;">
+          ${state.managers.map(m => {
+            const c = getCountry(m.countryId);
+            const t = getTeam(m.teamId);
+            return `<div class="form-grid" style="grid-template-columns: 1.3fr 1.4fr auto; margin-bottom:9px; align-items:center;">
+              <div>
+                <strong>${escHtml(m.name)}</strong>${m.empId ? ` <span class="badge badge-slate num">${escHtml(m.empId)}</span>` : ""}
+                <div class="small muted">${escHtml(c?.name || "")} · ${escHtml(t?.name || "")}</div>
+              </div>
+              <input type="email" data-memail="${escHtml(m.id)}" value="${escHtml(m.email || "")}" placeholder="approver@company.com" style="padding:7px 10px; border:1px solid var(--border-strong); border-radius:8px; width:100%;" />
+              <button type="button" class="btn btn-secondary btn-sm" data-save-memail="${escHtml(m.id)}">Save</button>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-header">
+          <div><h2 class="card-title">Manage Medical Reps (${state.reps.length})</h2><div class="card-sub">Add new Employee IDs, bulk paste from Excel/CSV, edit details/team/status (Active, Vacant, Hold), or delete reps — syncs live to Firebase</div></div>
+          <div class="flex-center" style="flex-wrap:wrap;">
+            <span class="badge badge-teal" id="repManageCountBadge">${state.reps.length} reps</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBulkImportReps">Bulk Import (Excel/CSV)</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="formAddRep" style="margin-bottom:16px; padding-bottom:16px; border-bottom:1px solid var(--border);">
+            <div class="form-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); align-items:end;">
+              <div class="form-field"><label>Country <span class="req">*</span></label>
+                <select id="nrCountry">${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join("")}</select>
+              </div>
+              <div class="form-field"><label>Team / Supervisor <span class="req">*</span></label>
+                <select id="nrTeam" required></select>
+              </div>
+              <div class="form-field"><label>Employee ID / Code <span class="req">*</span></label>
+                <input type="text" id="nrCode" placeholder="e.g., NCAMA2P25" required />
+              </div>
+              <div class="form-field"><label>Medical Rep Full Name <span class="req">*</span></label>
+                <input type="text" id="nrName" placeholder="e.g., Jean-Luc Mballa" required />
+              </div>
+              <div class="form-field"><label>HQ City</label>
+                <input type="text" id="nrHq" placeholder="e.g., Douala" />
+              </div>
+              <div class="form-field"><label>Status</label>
+                <div class="flex-center">
+                  <select id="nrStatus" style="flex:1;">
+                    <option value="Active">Active</option>
+                    <option value="Vacant">Vacant</option>
+                    <option value="Hold">Hold</option>
+                  </select>
+                  <button class="btn btn-primary" type="submit">+ Add Rep</button>
+                </div>
+              </div>
+            </div>
+          </form>
+
+          <div class="flex-center mb-16" style="flex-wrap:wrap; gap:10px;">
+            <input type="text" id="repManageSearch" value="${escHtml(ui.searchRep || "")}" placeholder="Search by name, Employee ID, HQ, team, or supervisor…" style="flex:1; min-width:220px; padding:8px 11px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface-2);" />
+            <select id="repManageCountry" style="padding:8px 11px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface-2);">
+              <option value="all" ${ui.repManageCountry === "all" ? "selected" : ""}>All Countries (${state.countries.length})</option>
+              ${state.countries.map(c => `<option value="${c.id}" ${ui.repManageCountry === c.id ? "selected" : ""}>${escHtml(c.name)}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="table-wrap card" style="max-height:360px; overflow-y:auto;">
+            <table>
+              <thead style="position:sticky; top:0; z-index:2;">
+                <tr>
+                  <th>Code</th>
+                  <th>Medical Rep &amp; HQ</th>
+                  <th>Country / Team &amp; Supervisor</th>
+                  <th>Status</th>
+                  <th class="text-center">Activities</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="repManageTbody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <div class="card mb-16">
@@ -3544,14 +3942,501 @@ import {
       const cid = document.getElementById("ntCountry").value;
       const tname = document.getElementById("ntName").value.trim();
       const mname = document.getElementById("ntManager").value.trim();
+      const memail = (document.getElementById("ntManagerEmail")?.value || "").trim();
       const tid = `t${Date.now().toString(36)}`;
       const mid = `m${Date.now().toString(36)}`;
       state.teams.push({ id: tid, countryId: cid, name: tname, managerId: mid });
-      state.managers.push({ id: mid, countryId: cid, teamId: tid, name: mname });
+      state.managers.push({ id: mid, countryId: cid, teamId: tid, name: mname, email: memail });
       await persistOrgConfig();
       toast(`Created "${tname}" managed by ${mname}.`);
       render();
     };
+
+    // Edit & Delete Teams / Managers
+    el.querySelectorAll("[data-edit-team]").forEach(btn => {
+      btn.onclick = () => {
+        const team = getTeam(btn.dataset.editTeam);
+        if (!team) return;
+        const mgr = getManager(team.managerId);
+        openModal(
+          `Edit Team & Manager — ${team.name}`,
+          `<form id="formEditTeam">
+            <div class="form-grid">
+              <div class="form-field"><label>Country <span class="req">*</span></label>
+                <select id="etCountry">${state.countries.map(c => `<option value="${c.id}" ${c.id === team.countryId ? "selected" : ""}>${escHtml(c.name)}</option>`).join("")}</select>
+              </div>
+              <div class="form-field"><label>Team Name <span class="req">*</span></label><input type="text" id="etName" value="${escHtml(team.name)}" required /></div>
+              <div class="form-field"><label>Manager Name <span class="req">*</span></label><input type="text" id="etManagerName" value="${escHtml(mgr?.name || "")}" required /></div>
+              <div class="form-field"><label>Manager Emp ID</label><input type="text" id="etManagerEmpId" value="${escHtml(mgr?.empId || "")}" placeholder="e.g., NCAMA2P16" /></div>
+              <div class="form-field"><label>Manager HQ City</label><input type="text" id="etManagerHq" value="${escHtml(mgr?.hq || "")}" placeholder="e.g., Yaounde" /></div>
+              <div class="form-field"><label>Manager Email (Approver)</label><input type="email" id="etManagerEmail" value="${escHtml(mgr?.email || "")}" placeholder="approver@company.com" /></div>
+            </div>
+          </form>`,
+          `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+           <button type="button" class="btn btn-primary" id="confirmEditTeamBtn">Save Changes</button>`
+        );
+        document.getElementById("confirmEditTeamBtn").onclick = async () => {
+          const newCid = document.getElementById("etCountry").value;
+          const newTname = document.getElementById("etName").value.trim();
+          const newMname = document.getElementById("etManagerName").value.trim();
+          const newMempId = document.getElementById("etManagerEmpId").value.trim();
+          const newMhq = document.getElementById("etManagerHq").value.trim();
+          const newMemail = document.getElementById("etManagerEmail").value.trim();
+          if (!newTname || !newMname) return toast("Team name and manager name are required.", "error");
+          const countryChanged = newCid !== team.countryId;
+          team.countryId = newCid;
+          team.name = newTname;
+          if (mgr) {
+            mgr.countryId = newCid;
+            mgr.name = newMname;
+            mgr.empId = newMempId;
+            mgr.hq = newMhq;
+            mgr.email = newMemail;
+          }
+          if (countryChanged) {
+            state.reps.forEach(r => { if (r.teamId === team.id) r.countryId = newCid; });
+          }
+          await persistOrgConfig();
+          closeModal();
+          toast(`Updated team "${newTname}" (${newMname}).`);
+          render();
+        };
+      };
+    });
+
+    el.querySelectorAll("[data-del-team]").forEach(btn => {
+      btn.onclick = () => {
+        const team = getTeam(btn.dataset.delTeam);
+        if (!team) return;
+        const mgr = getManager(team.managerId);
+        const repCount = state.reps.filter(r => r.teamId === team.id).length;
+        if (repCount > 0) {
+          return toast(`Cannot delete "${team.name}" — it still has ${repCount} rep(s). Reassign or remove those reps first.`, "warn");
+        }
+        openModal(
+          `Delete Team — ${team.name}`,
+          `<div class="notice danger" style="margin-bottom:12px;">
+            <div>Delete team <strong>${escHtml(team.name)}</strong> and manager <strong>${escHtml(mgr?.name || "—")}</strong>?</div>
+          </div>
+          <p class="small muted">This team has 0 assigned medical reps. Deleting removes the team, its manager entry, and any email role mapping targeting that manager.</p>`,
+          `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+           <button type="button" class="btn btn-rose" id="confirmDeleteTeamBtn">Confirm Delete Team</button>`
+        );
+        document.getElementById("confirmDeleteTeamBtn").onclick = async () => {
+          state.teams = state.teams.filter(t => t.id !== team.id);
+          if (team.managerId) {
+            state.managers = state.managers.filter(m => m.id !== team.managerId);
+            if (state.userRoles) {
+              Object.keys(state.userRoles).forEach(email => {
+                const info = state.userRoles[email];
+                if (info && info.role === "manager" && info.actorId === team.managerId) {
+                  delete state.userRoles[email];
+                }
+              });
+            }
+          }
+          if (ui.drillTeam === team.id) ui.drillTeam = "all";
+          if (ui.drillManager === team.managerId) ui.drillManager = "all";
+          if (ui.role === "manager" && ui.actorId === team.managerId) ui.actorId = state.managers[0]?.id || null;
+          await persistOrgConfig();
+          closeModal();
+          toast(`Deleted team "${team.name}".`, "warn");
+          render();
+        };
+      };
+    });
+
+    el.querySelectorAll("[data-save-memail]").forEach(btn => {
+      btn.onclick = async () => {
+        const mid = btn.dataset.saveMemail;
+        const m = getManager(mid);
+        if (!m) return;
+        const inp = el.querySelector(`[data-memail="${mid}"]`);
+        m.email = (inp?.value || "").trim();
+        await persistOrgConfig();
+        toast(`Saved approver email for ${m.name}.`);
+      };
+    });
+
+    const btnSaveAllMgr = document.getElementById("btnSaveMgrEmails");
+    if (btnSaveAllMgr) {
+      btnSaveAllMgr.onclick = async () => {
+        el.querySelectorAll("[data-memail]").forEach(inp => {
+          const m = getManager(inp.dataset.memail);
+          if (m) m.email = inp.value.trim();
+        });
+        await persistOrgConfig();
+        toast("Saved all Manager (Approver) emails.");
+      };
+    }
+
+    // ---- Manage Medical Reps (Add / Search / Edit / Delete) ----
+    const nrCountry = document.getElementById("nrCountry");
+    const nrTeam = document.getElementById("nrTeam");
+    const populateTeamSelect = (selEl, countryId, selectedTeamId = "") => {
+      const cTeams = state.teams.filter(t => t.countryId === countryId);
+      if (!cTeams.length) {
+        selEl.innerHTML = `<option value="">(No teams — create a team above first)</option>`;
+        return;
+      }
+      selEl.innerHTML = cTeams.map(t => {
+        const m = getManager(t.managerId);
+        return `<option value="${t.id}" ${t.id === selectedTeamId ? "selected" : ""}>${escHtml(t.name)} — ${escHtml(m?.name || "No Manager")}</option>`;
+      }).join("");
+    };
+    populateTeamSelect(nrTeam, nrCountry.value);
+    nrCountry.onchange = () => populateTeamSelect(nrTeam, nrCountry.value);
+
+    document.getElementById("formAddRep").onsubmit = async e => {
+      e.preventDefault();
+      const cid = nrCountry.value;
+      const tid = nrTeam.value;
+      const code = document.getElementById("nrCode").value.trim();
+      const name = document.getElementById("nrName").value.trim();
+      const hq = document.getElementById("nrHq").value.trim();
+      const status = document.getElementById("nrStatus").value;
+      if (!tid) return toast("Please create a team for this country first.", "error");
+      if (!code || !name) return toast("Employee ID and full name are required.", "error");
+      const dup = state.reps.find(r => String(r.code || "").toLowerCase() === code.toLowerCase());
+      if (dup) return toast(`Employee ID "${code}" already exists (${dup.name}).`, "error");
+      const team = getTeam(tid);
+      if (!team) return toast("Selected team not found.", "error");
+      const codeSlug = code.toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const newRep = {
+        id: `r_${Date.now().toString(36)}_${codeSlug}`,
+        countryId: cid,
+        teamId: tid,
+        managerId: team.managerId,
+        code,
+        name,
+        hq,
+        status
+      };
+      state.reps.push(newRep);
+      await persistOrgConfig();
+      toast(`Added Medical Rep: ${name} (${code}).`);
+      render();
+    };
+
+    const repManageSearch = document.getElementById("repManageSearch");
+    const repManageCountry = document.getElementById("repManageCountry");
+    const repManageTbody = document.getElementById("repManageTbody");
+    const repManageCountBadge = document.getElementById("repManageCountBadge");
+
+    function renderRepManageRows() {
+      const q = (ui.searchRep || "").trim().toLowerCase();
+      const cid = ui.repManageCountry || "all";
+      const filtered = state.reps.filter(r => {
+        if (cid !== "all" && r.countryId !== cid) return false;
+        if (!q) return true;
+        const t = getTeam(r.teamId);
+        const m = getManager(r.managerId);
+        const hay = `${r.code || ""} ${r.name || ""} ${r.hq || ""} ${t?.name || ""} ${m?.name || ""} ${r.status || ""}`.toLowerCase();
+        return hay.includes(q);
+      }).sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+
+      if (repManageCountBadge) repManageCountBadge.textContent = `${filtered.length} of ${state.reps.length} reps`;
+      if (!filtered.length) {
+        repManageTbody.innerHTML = `<tr><td colspan="6" class="empty-state">No medical reps match your search/filter.</td></tr>`;
+        return;
+      }
+      repManageTbody.innerHTML = filtered.map(r => {
+        const c = getCountry(r.countryId);
+        const t = getTeam(r.teamId);
+        const m = getManager(r.managerId);
+        const actCount = state.activities.filter(a => a.repId === r.id).length;
+        const st = r.status || "Active";
+        const stCls = st === "Active" ? "badge-approved" : st === "Hold" ? "badge-rejected" : "badge-pending";
+        return `<tr>
+          <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
+          <td><strong>${escHtml(r.name)}</strong>${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}</td>
+          <td><div class="small"><strong>${escHtml(c?.name || "")}</strong> · ${escHtml(t?.name || "")}</div><div class="small muted">Supervisor: ${escHtml(m?.name || "")}</div></td>
+          <td><span class="badge ${stCls}">${escHtml(st)}</span></td>
+          <td class="text-center num">${actCount}</td>
+          <td class="text-right" style="white-space:nowrap;">
+            <button type="button" class="btn btn-secondary btn-sm" data-edit-rep="${escHtml(r.id)}">Edit</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-del-rep="${escHtml(r.id)}" style="color:var(--rose)">Delete</button>
+          </td>
+        </tr>`;
+      }).join("");
+
+      repManageTbody.querySelectorAll("[data-edit-rep]").forEach(btn => {
+        btn.onclick = () => {
+          const rep = getRep(btn.dataset.editRep);
+          if (!rep) return;
+          openModal(
+            `Edit Medical Rep — ${rep.code}`,
+            `<form id="formEditRep">
+              <div class="form-grid">
+                <div class="form-field"><label>Employee ID / Code <span class="req">*</span></label><input type="text" id="erCode" value="${escHtml(rep.code)}" required /></div>
+                <div class="form-field"><label>Full Name <span class="req">*</span></label><input type="text" id="erName" value="${escHtml(rep.name)}" required /></div>
+                <div class="form-field"><label>Country <span class="req">*</span></label>
+                  <select id="erCountry">${state.countries.map(c => `<option value="${c.id}" ${c.id === rep.countryId ? "selected" : ""}>${escHtml(c.name)}</option>`).join("")}</select>
+                </div>
+                <div class="form-field"><label>Team / Supervisor <span class="req">*</span></label><select id="erTeam" required></select></div>
+                <div class="form-field"><label>HQ City</label><input type="text" id="erHq" value="${escHtml(rep.hq || "")}" /></div>
+                <div class="form-field"><label>Status</label>
+                  <select id="erStatus">
+                    ${["Active", "Vacant", "Hold"].map(s => `<option value="${s}" ${(rep.status || "Active") === s ? "selected" : ""}>${s}</option>`).join("")}
+                  </select>
+                </div>
+              </div>
+            </form>`,
+            `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+             <button type="button" class="btn btn-primary" id="confirmEditRepBtn">Save Changes</button>`
+          );
+          const erCountry = document.getElementById("erCountry");
+          const erTeam = document.getElementById("erTeam");
+          populateTeamSelect(erTeam, erCountry.value, rep.teamId);
+          erCountry.onchange = () => populateTeamSelect(erTeam, erCountry.value);
+
+          document.getElementById("confirmEditRepBtn").onclick = async () => {
+            const newCode = document.getElementById("erCode").value.trim();
+            const newName = document.getElementById("erName").value.trim();
+            const newCid = erCountry.value;
+            const newTid = erTeam.value;
+            const newHq = document.getElementById("erHq").value.trim();
+            const newStatus = document.getElementById("erStatus").value;
+            if (!newCode || !newName) return toast("Employee ID and full name are required.", "error");
+            if (!newTid) return toast("Please create a team for the selected country first.", "error");
+            const dup = state.reps.find(x => x.id !== rep.id && String(x.code || "").toLowerCase() === newCode.toLowerCase());
+            if (dup) return toast(`Employee ID "${newCode}" is already used by ${dup.name}.`, "error");
+            const team = getTeam(newTid);
+            rep.code = newCode;
+            rep.name = newName;
+            rep.countryId = newCid;
+            rep.teamId = newTid;
+            rep.managerId = team?.managerId || rep.managerId;
+            rep.hq = newHq;
+            rep.status = newStatus;
+            await persistOrgConfig();
+            closeModal();
+            toast(`Updated ${rep.name} (${rep.code}).`);
+            render();
+          };
+        };
+      });
+
+      repManageTbody.querySelectorAll("[data-del-rep]").forEach(btn => {
+        btn.onclick = () => {
+          const rep = getRep(btn.dataset.delRep);
+          if (!rep) return;
+          const actCount = state.activities.filter(a => a.repId === rep.id).length;
+          const distCount = state.distributions.filter(d => d.repId === rep.id).length;
+          const rptCount = state.repReports.filter(d => d.repId === rep.id).length;
+          const hasHistory = actCount + distCount + rptCount > 0;
+          openModal(
+            `Delete Medical Rep — ${rep.code}`,
+            `<div class="notice ${hasHistory ? "warn" : "danger"}" style="margin-bottom:12px;">
+              <div>
+                <strong>${escHtml(rep.name)} (${escHtml(rep.code)})</strong><br/>
+                Historical records found: <strong>${actCount}</strong> activit${actCount === 1 ? "y" : "ies"}, <strong>${distCount}</strong> advance distribution${distCount === 1 ? "" : "s"}, <strong>${rptCount}</strong> rep fund receipt${rptCount === 1 ? "" : "s"}.
+              </div>
+            </div>
+            <p class="small muted" style="line-height:1.55;">
+              ${hasHistory ? "Tip: If this person left the company, setting their Status to <strong>Vacant</strong> or <strong>Hold</strong> via <strong>Edit</strong> keeps all reports cleaner. " : ""}
+              Deleting removes this rep from your active roster (and clears any matching email role mapping) while keeping past Firestore activity records intact. Also remember to disable or delete their login in <strong>Firebase Console → Authentication → Users</strong> if they have one.
+            </p>`,
+            `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+             <button type="button" class="btn btn-rose" id="confirmDeleteRepBtn">Confirm Delete Rep</button>`
+          );
+          document.getElementById("confirmDeleteRepBtn").onclick = async () => {
+            state.reps = state.reps.filter(x => x.id !== rep.id);
+            if (state.userRoles) {
+              Object.keys(state.userRoles).forEach(email => {
+                const info = state.userRoles[email];
+                if (info && info.role === "rep" && info.actorId === rep.id) {
+                  delete state.userRoles[email];
+                }
+              });
+            }
+            if (ui.drillRep === rep.id) ui.drillRep = "all";
+            if (ui.role === "rep" && ui.actorId === rep.id) ui.actorId = state.reps[0]?.id || null;
+            await persistOrgConfig();
+            closeModal();
+            toast(`Deleted Medical Rep: ${rep.name} (${rep.code}).`, "warn");
+            render();
+          };
+        };
+      });
+    }
+
+    renderRepManageRows();
+    repManageSearch.oninput = () => {
+      ui.searchRep = repManageSearch.value;
+      renderRepManageRows();
+    };
+    repManageCountry.onchange = () => {
+      ui.repManageCountry = repManageCountry.value;
+      renderRepManageRows();
+    };
+
+    // ---- Bulk Import Medical Reps (Excel / CSV paste; ignores User Name & Password columns) ----
+    const btnBulkImportReps = document.getElementById("btnBulkImportReps");
+    if (btnBulkImportReps) {
+      btnBulkImportReps.onclick = () => {
+        const defaultCid = nrCountry.value || state.countries[0]?.id || "";
+        const parseBulkLines = (rawText) => {
+          const lines = String(rawText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          if (!lines.length) return { items: [], skippedMeta: 0, mode: "empty" };
+          const splitRow = line => line.includes("\t") ? line.split("\t").map(c => c.trim()) : line.split(",").map(c => c.trim().replace(/^"|"$/g, ""));
+
+          const firstCols = splitRow(lines[0]).map(c => c.toLowerCase());
+          const empIdx = firstCols.findIndex(c => c.includes("employee id") || c === "emp id" || c === "employeeid" || c === "code");
+          const nameIdx = firstCols.findIndex(c => c.includes("fieldforce name") || c.includes("full name") || c === "name" || c.includes("rep name"));
+          const isHeader = empIdx !== -1 && nameIdx !== -1;
+
+          const existingCodes = new Set(state.reps.map(r => String(r.code || "").toLowerCase()));
+          const seenBatch = new Set();
+          const items = [];
+          let skippedMeta = 0;
+
+          if (isHeader) {
+            const hqIdx = firstCols.findIndex(c => c === "hq" || c.includes("hq city"));
+            const desigIdx = firstCols.findIndex(c => c.includes("designation") || c === "role");
+            const statusIdx = firstCols.findIndex(c => c.includes("status"));
+            for (let i = 1; i < lines.length; i++) {
+              const cols = splitRow(lines[i]);
+              const code = (cols[empIdx] || "").trim();
+              const name = (cols[nameIdx] || "").trim();
+              const desig = desigIdx !== -1 ? (cols[desigIdx] || "").trim().toUpperCase() : "";
+              const hq = hqIdx !== -1 ? (cols[hqIdx] || "").trim() : "";
+              const rawSt = statusIdx !== -1 ? (cols[statusIdx] || "").trim() : "";
+              if (!code || !name) { skippedMeta++; continue; }
+              if (desig && desig !== "MR") { skippedMeta++; continue; }
+              const status = ["Active", "Vacant", "Hold"].find(s => s.toLowerCase() === rawSt.toLowerCase()) || "Active";
+              const key = code.toLowerCase();
+              const dup = existingCodes.has(key) || seenBatch.has(key);
+              seenBatch.add(key);
+              items.push({ code, name, hq, status, dup });
+            }
+            return { items, skippedMeta, mode: "table" };
+          }
+
+          for (let i = 0; i < lines.length; i++) {
+            const cols = splitRow(lines[i]);
+            if (cols.length < 2) { skippedMeta++; continue; }
+            const code = (cols[0] || "").trim();
+            const name = (cols[1] || "").trim();
+            if (!code || !name) { skippedMeta++; continue; }
+            const hq = (cols[2] || "").trim();
+            const rawSt = (cols[3] || "").trim();
+            const status = ["Active", "Vacant", "Hold"].find(s => s.toLowerCase() === rawSt.toLowerCase()) || "Active";
+            const key = code.toLowerCase();
+            const dup = existingCodes.has(key) || seenBatch.has(key);
+            seenBatch.add(key);
+            items.push({ code, name, hq, status, dup });
+          }
+          return { items, skippedMeta, mode: "simple" };
+        };
+
+        openModal(
+          "Bulk Import Medical Reps (Excel / CSV)",
+          `<div class="notice" style="margin-bottom:12px;">
+            <div>
+              Paste rows directly from Excel or CSV. Supported formats:<br/>
+              <strong>1. Simple:</strong> <code>EmployeeID, Full Name, HQ, Status</code> (HQ &amp; Status optional)<br/>
+              <strong>2. Company Export Table:</strong> Auto-detects <code>Employee ID</code> &amp; <code>FieldForce Name</code> (imports <code>MR</code> rows only; <strong>User Name &amp; Password columns are ignored for security</strong>).
+            </div>
+          </div>
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div class="form-field"><label>Target Country <span class="req">*</span></label>
+              <select id="biCountry">${state.countries.map(c => `<option value="${c.id}" ${c.id === defaultCid ? "selected" : ""}>${escHtml(c.name)}</option>`).join("")}</select>
+            </div>
+            <div class="form-field"><label>Target Team / Supervisor <span class="req">*</span></label>
+              <select id="biTeam" required></select>
+            </div>
+          </div>
+          <div class="form-field" style="margin-bottom:12px;">
+            <label>Paste Rows Below <span class="req">*</span></label>
+            <textarea id="biText" rows="6" placeholder="NCAMA2P25, Jean-Luc Mballa, Douala, Active&#10;NCAMA2P26, Claire Ndongo, Yaounde, Active" style="font-family:monospace; font-size:12px;"></textarea>
+          </div>
+          <div class="flex-between mb-16" style="flex-wrap:wrap;">
+            <span class="small muted" id="biPreviewSummary">Paste rows above to preview before importing.</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnBiPreview">Preview Rows</button>
+          </div>
+          <div class="table-wrap card" style="max-height:220px; overflow-y:auto;" id="biPreviewWrap" hidden>
+            <table>
+              <thead><tr><th>Employee ID</th><th>Full Name</th><th>HQ</th><th>Status</th><th>Import Status</th></tr></thead>
+              <tbody id="biPreviewTbody"></tbody>
+            </table>
+          </div>`,
+          `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Cancel</button>
+           <button type="button" class="btn btn-primary" id="confirmBulkImportBtn" disabled>Import Reps</button>`,
+          true
+        );
+
+        const biCountry = document.getElementById("biCountry");
+        const biTeam = document.getElementById("biTeam");
+        const biText = document.getElementById("biText");
+        const biSummary = document.getElementById("biPreviewSummary");
+        const biWrap = document.getElementById("biPreviewWrap");
+        const biTbody = document.getElementById("biPreviewTbody");
+        const btnImport = document.getElementById("confirmBulkImportBtn");
+        populateTeamSelect(biTeam, biCountry.value, nrTeam.value);
+        biCountry.onchange = () => populateTeamSelect(biTeam, biCountry.value);
+
+        let lastParsed = [];
+        const updatePreview = () => {
+          const parsed = parseBulkLines(biText.value);
+          lastParsed = parsed.items;
+          const valid = parsed.items.filter(x => !x.dup);
+          const dups = parsed.items.filter(x => x.dup);
+          if (!parsed.items.length) {
+            biSummary.textContent = parsed.skippedMeta
+              ? `No importable MR rows found (${parsed.skippedMeta} header/non-MR/blank rows skipped).`
+              : "Paste rows above to preview before importing.";
+            biWrap.hidden = true;
+            btnImport.disabled = true;
+            btnImport.textContent = "Import Reps";
+            return;
+          }
+          biSummary.innerHTML = `Detected <strong>${valid.length} new rep(s)</strong> to add, <strong>${dups.length} duplicate(s)</strong> skipped${parsed.skippedMeta ? `, ${parsed.skippedMeta} non-MR/header row(s) ignored` : ""}.`;
+          biWrap.hidden = false;
+          biTbody.innerHTML = parsed.items.map(it => `<tr>
+            <td><span class="badge badge-slate num">${escHtml(it.code)}</span></td>
+            <td><strong>${escHtml(it.name)}</strong></td>
+            <td class="small muted">${escHtml(it.hq || "—")}</td>
+            <td><span class="badge ${it.status === "Active" ? "badge-approved" : it.status === "Hold" ? "badge-rejected" : "badge-pending"}">${escHtml(it.status)}</span></td>
+            <td>${it.dup ? `<span class="badge badge-pending">Duplicate (Skipped)</span>` : `<span class="badge badge-teal">New — Ready</span>`}</td>
+          </tr>`).join("");
+          btnImport.disabled = valid.length === 0 || !biTeam.value;
+          btnImport.textContent = `Import ${valid.length} Rep${valid.length === 1 ? "" : "s"}`;
+        };
+
+        document.getElementById("btnBiPreview").onclick = updatePreview;
+        biText.oninput = updatePreview;
+        biTeam.onchange = updatePreview;
+
+        btnImport.onclick = async () => {
+          const cid = biCountry.value;
+          const tid = biTeam.value;
+          const team = getTeam(tid);
+          if (!team) return toast("Please create/select a team for this country first.", "error");
+          const valid = lastParsed.filter(x => !x.dup);
+          const skipped = lastParsed.length - valid.length;
+          if (!valid.length) return toast("No new reps to import.", "warn");
+          const now = Date.now().toString(36);
+          valid.forEach((it, idx) => {
+            const codeSlug = it.code.toLowerCase().replace(/[^a-z0-9]+/g, "");
+            state.reps.push({
+              id: `r_${now}_${idx}_${codeSlug}`,
+              countryId: cid,
+              teamId: tid,
+              managerId: team.managerId,
+              code: it.code,
+              name: it.name,
+              hq: it.hq,
+              status: it.status
+            });
+          });
+          await persistOrgConfig();
+          closeModal();
+          toast(`Imported ${valid.length} rep(s) into "${team.name}"${skipped ? ` (${skipped} duplicate(s) skipped)` : ""}.`);
+          render();
+        };
+      };
+    }
 
     const urRole = document.getElementById("urRole");
     const urActorWrap = document.getElementById("urActorWrap");
@@ -3570,9 +4455,9 @@ import {
     urRole.onchange = syncUrActor;
 
     document.getElementById("chkRequireAuth").onchange = async e => {
-      if (e.target.checked && !authUser && Object.keys(state.userRoles || {}).length > 0) {
+      if (e.target.checked && !authUser) {
         e.target.checked = false;
-        return toast("Sign in as Admin first before requiring Sign-In for everyone.", "warn");
+        return toast("Sign in with your Firebase Admin account first before turning on Require Sign-In.", "warn");
       }
       state.requireAuth = e.target.checked;
       await persistOrgConfig();
