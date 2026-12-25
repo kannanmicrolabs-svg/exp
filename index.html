@@ -318,6 +318,26 @@
   .upload-box.missing { border-color: #fca5a5; background: #fef2f2; }
   .upload-preview { width: 100%; height: 135px; object-fit: cover; border-radius: 7px; margin-bottom: 8px; cursor: zoom-in; border: 1px solid var(--border); }
   .upload-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .upload-count { font-size: 11px; font-weight: 700; color: var(--primary-text); background: var(--primary-soft); padding: 2px 8px; border-radius: 99px; display: inline-block; margin-bottom: 8px; }
+  .proof-thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 8px; text-align: left; }
+  .proof-thumb { position: relative; border: 1px solid var(--border-strong); border-radius: 7px; overflow: hidden; background: #fff; cursor: pointer; }
+  .proof-thumb img { width: 100%; height: 74px; object-fit: cover; display: block; }
+  .proof-thumb .thumb-del {
+    position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%;
+    border: none; background: rgba(15,23,42,0.78); color: #fff; font-size: 12px; line-height: 1;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;
+  }
+  .proof-thumb .thumb-del:hover { background: var(--rose); }
+  .pdf-tile {
+    height: 100%; min-height: 74px; padding: 8px 6px; background: #fef2f2; border: 1px solid #fecaca;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px;
+    border-radius: 7px; cursor: pointer; color: #991b1b;
+  }
+  .pdf-tile:hover { background: #fee2e2; }
+  .pdf-badge { background: #dc2626; color: #fff; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.04em; }
+  .pdf-name { font-size: 10.5px; font-weight: 600; color: #0f172a; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .proof-group-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-subtle); margin-bottom: 4px; }
+  .proof-display-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 
   /* Approval Cards */
   .approval-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 16px; }
@@ -545,7 +565,7 @@ import {
   getStorage, ref as storageRef, uploadString, getDownloadURL
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
 import {
-  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged
+  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 
 (() => {
@@ -562,7 +582,7 @@ import {
     measurementId: "G-7N2Y2M3PSM"
   };
 
-  let fbApp = null, db = null, storage = null, auth = null;
+  let fbApp = null, db = null, storage = null, auth = null, secondaryApp = null, secondaryAuth = null;
   let cloudStatus = "connecting"; // connecting | live | error
   let cloudError = "";
   let authUser = null;
@@ -578,6 +598,39 @@ import {
   } catch (e) {
     cloudStatus = "error";
     cloudError = e?.message || String(e);
+  }
+
+  function getSecondaryAuth() {
+    if (!secondaryApp) {
+      secondaryApp = initializeApp(firebaseConfig, "adminUserCreator");
+      secondaryAuth = getAuth(secondaryApp);
+    }
+    return secondaryAuth;
+  }
+
+  function generateStrongPassword() {
+    const up = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lo = "abcdefghijkmnopqrstuvwxyz";
+    const num = "23456789";
+    const sym = "@#$%&*";
+    const pick = s => s[Math.floor(Math.random() * s.length)];
+    const all = up + lo + num + sym;
+    let chars = [pick(up), pick(lo), pick(num), pick(sym)];
+    while (chars.length < 10) chars.push(pick(all));
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    return chars.join("");
+  }
+
+  function suggestLoginEmail(role, person, domain = "mllexp.com") {
+    const cleanDom = String(domain || "mllexp.com").trim().replace(/^@+/, "").toLowerCase() || "mllexp.com";
+    if (!person) return `admin@${cleanDom}`;
+    const rawId = role === "manager" ? (person.empId || person.name || "mgr") : (person.code || person.name || "rep");
+    const slug = String(rawId).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24) || "user";
+    return `${slug}@${cleanDom}`;
   }
 
   const DEFAULT_ACTIVITIES = [
@@ -1274,8 +1327,12 @@ import {
     if (mapping) {
       ui.role = mapping.role;
       ui.actorId = mapping.role === "admin" ? null : (mapping.actorId || null);
-      if (ui.role === "manager" && ui.chartLevel === "country") ui.chartLevel = "rep";
-      if (ui.role === "rep" && !["submit", "funds", "approvals", "dashboard"].includes(ui.view)) ui.view = "submit";
+      if (ui.role === "manager") {
+        if (ui.chartLevel === "country") ui.chartLevel = "rep";
+        if (ui.view === "settings") ui.view = "reports";
+      } else if (ui.role === "rep") {
+        if (!["submit", "funds", "approvals", "dashboard"].includes(ui.view)) ui.view = "submit";
+      }
     } else if (Object.keys(state.userRoles || {}).length === 0) {
       // First signed-in owner defaults to admin until roles are configured
       ui.role = "admin";
@@ -1591,17 +1648,28 @@ import {
     document.getElementById("sidebarMeta").textContent =
       `${state.countries.length} Countries · ${state.teams.length} Teams · ${state.reps.length} Reps`;
 
-    document.querySelectorAll(".nav-btn").forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.view === ui.view);
-    });
-    document.querySelectorAll(".role-pill").forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.role === ui.role);
-    });
-
     const roleSwitcher = document.getElementById("roleSwitcher");
     const sel = document.getElementById("actorSelect");
     const authArea = document.getElementById("authArea");
     const userMapping = getMappedRoleForUser(authUser);
+    const roleLocked = Boolean(authUser && (userMapping || state.requireAuth));
+
+    if (roleLocked) {
+      if (ui.role === "manager" && ui.view === "settings") ui.view = "reports";
+      if (ui.role === "rep" && (ui.view === "reports" || ui.view === "settings")) ui.view = "submit";
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      const v = btn.dataset.view;
+      let show = true;
+      if (roleLocked && ui.role === "manager" && v === "settings") show = false;
+      if (roleLocked && ui.role === "rep" && (v === "reports" || v === "settings")) show = false;
+      btn.style.display = show ? "flex" : "none";
+      btn.classList.toggle("active", v === ui.view);
+    });
+    document.querySelectorAll(".role-pill").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.role === ui.role);
+    });
 
     if (authArea) {
       if (authUser) {
@@ -1615,7 +1683,6 @@ import {
       }
     }
 
-    const roleLocked = Boolean(authUser && (userMapping || state.requireAuth));
     if (roleSwitcher) roleSwitcher.style.display = roleLocked ? "none" : "flex";
 
     if (ui.role === "admin") {
@@ -1682,6 +1749,154 @@ import {
       `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Close</button>`,
       false
     );
+  }
+
+  // ==================== MULTI-FILE (UP TO 5) & PDF PROOF HELPERS ====================
+  const MAX_PROOF_FILES = 5;
+
+  function isPdfFile(item) {
+    if (!item) return false;
+    const url = typeof item === "string" ? item : String(item.url || "");
+    const mime = typeof item === "string" ? "" : String(item.mimeType || "");
+    const name = typeof item === "string" ? "" : String(item.name || "");
+    return mime === "application/pdf" || /^data:application\/pdf/i.test(url) || /\.pdf(\?|$)/i.test(url) || /\.pdf$/i.test(name);
+  }
+
+  function getActivityFiles(a, kind) {
+    if (!a) return [];
+    const arr = kind === "bill" ? a.billFiles : a.activityFiles;
+    if (Array.isArray(arr) && arr.length) {
+      return arr.filter(x => x && x.url).map((x, idx) => ({
+        name: x.name || `${kind === "bill" ? "Bill" : "Activity"}_${idx + 1}${isPdfFile(x) ? ".pdf" : ".jpg"}`,
+        mimeType: x.mimeType || (isPdfFile(x) ? "application/pdf" : "image/jpeg"),
+        url: x.url
+      }));
+    }
+    const legacy = kind === "bill" ? a.billPhoto : a.activityPhoto;
+    if (legacy) {
+      const pdf = isPdfFile(legacy);
+      return [{
+        name: `${kind === "bill" ? "Bill_Receipt" : "Activity_Proof"}${pdf ? ".pdf" : ".jpg"}`,
+        mimeType: pdf ? "application/pdf" : "image/jpeg",
+        url: legacy
+      }];
+    }
+    return [];
+  }
+
+  function dataUrlToBlobUrl(dataUrl) {
+    try {
+      const parts = dataUrl.split(",");
+      const mimeMatch = parts[0].match(/:(.*?);/);
+      const mime = mimeMatch ? mimeMatch[1] : "application/pdf";
+      const bin = atob(parts[1] || "");
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([arr], { type: mime }));
+    } catch (e) {
+      return dataUrl;
+    }
+  }
+
+  function readProofFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error("No file selected"));
+      const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+      if (pdf) {
+        if (file.size > 5 * 1024 * 1024) {
+          return reject(new Error(`PDF "${file.name}" is larger than 5 MB. Compress it or pick a smaller PDF.`));
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read PDF file."));
+        reader.onload = ev => resolve({
+          name: file.name || "document.pdf",
+          mimeType: "application/pdf",
+          url: ev.target.result,
+          sizeBytes: file.size
+        });
+        reader.readAsDataURL(file);
+        return;
+      }
+      compressImageFile(file, 850, 0.65)
+        .then(url => resolve({
+          name: file.name || "photo.jpg",
+          mimeType: url.startsWith("data:image/svg+xml") ? "image/svg+xml" : "image/jpeg",
+          url,
+          sizeBytes: Math.round((url.length * 3) / 4)
+        }))
+        .catch(reject);
+    });
+  }
+
+  function openProofPreview(fileObj, title) {
+    if (!fileObj || !fileObj.url) return;
+    if (isPdfFile(fileObj)) {
+      const viewUrl = fileObj.url.startsWith("data:") ? dataUrlToBlobUrl(fileObj.url) : fileObj.url;
+      const fname = fileObj.name || "document.pdf";
+      openModal(
+        title || `PDF — ${fname}`,
+        `<div class="small muted" style="margin-bottom:8px;"><strong>${escHtml(fname)}</strong></div>
+         <iframe src="${escHtml(viewUrl)}" style="width:100%; height:66vh; border:1px solid var(--border); border-radius:8px; background:#f8fafc;"></iframe>`,
+        `<a class="btn btn-secondary" href="${escHtml(viewUrl)}" target="_blank" rel="noopener">Open PDF in New Tab</a>
+         <a class="btn btn-primary" href="${escHtml(viewUrl)}" download="${escHtml(fname)}">Download PDF</a>
+         <button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Close</button>`,
+        true
+      );
+      return;
+    }
+    openLightbox(fileObj.url, title || fileObj.name || "Photo Preview");
+  }
+
+  function renderProofPairForActivity(a, tileHeight = 110) {
+    const bills = getActivityFiles(a, "bill");
+    const acts = getActivityFiles(a, "activity");
+    const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+    const renderOne = (f, idx, kind) => {
+      const prefix = kind === "bill" ? "Bill / Receipt" : "Activity Proof";
+      const lbTitle = `${prefix} #${idx + 1} — ${a.id} (${actLabel})`;
+      if (isPdfFile(f)) {
+        return `<div class="pdf-tile" style="height:${tileHeight}px;" data-proof-act="${escHtml(a.id)}" data-proof-kind="${kind}" data-proof-idx="${idx}" title="${escHtml(f.name)}">
+          <span class="pdf-badge">PDF</span>
+          <span class="pdf-name">${escHtml(f.name)}</span>
+          <span style="font-size:9.5px; color:#64748b;">Tap to view</span>
+        </div>`;
+      }
+      return `<div class="photo-tile" data-proof-act="${escHtml(a.id)}" data-proof-kind="${kind}" data-proof-idx="${idx}" title="${escHtml(f.name)}">
+        <img src="${escHtml(f.url)}" alt="${escHtml(f.name)}" style="height:${tileHeight}px;" />
+        <div class="photo-caption">${prefix.toUpperCase()} ${idx + 1}</div>
+      </div>`;
+    };
+    return `<div style="display:grid; grid-template-columns:1fr; gap:10px;">
+      <div>
+        <div class="proof-group-label">Bill / Receipt Files (${bills.length})</div>
+        <div class="proof-display-grid">
+          ${bills.length ? bills.map((f, i) => renderOne(f, i, "bill")).join("") : `<div class="small muted">No bill attached</div>`}
+        </div>
+      </div>
+      <div>
+        <div class="proof-group-label">Activity Proof Files (${acts.length})</div>
+        <div class="proof-display-grid">
+          ${acts.length ? acts.map((f, i) => renderOne(f, i, "activity")).join("") : `<div class="small muted">No activity proof attached</div>`}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function bindProofPreviewClicks(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll("[data-proof-act]").forEach(el => {
+      el.onclick = () => {
+        const act = state.activities.find(x => x.id === el.dataset.proofAct);
+        if (!act) return;
+        const kind = el.dataset.proofKind;
+        const idx = Number(el.dataset.proofIdx);
+        const list = getActivityFiles(act, kind);
+        const fileObj = list[idx];
+        if (!fileObj) return;
+        const prefix = kind === "bill" ? "Bill / Receipt" : "Activity Proof";
+        openProofPreview(fileObj, `${prefix} #${idx + 1} — ${act.id}`);
+      };
+    });
   }
 
   // ==================== AUTOMATIC EMAILJS + GMAIL WEB FALLBACK ====================
@@ -1964,15 +2179,8 @@ import {
                   <button class="btn btn-ghost btn-sm" data-modal-open-act="${a.id}" style="margin-top:4px; color:var(--primary);">View / Print Activity</button>
                 </div>
               </div>
-              <div class="photo-pair" style="margin-top:10px; max-width:560px;">
-                <div class="photo-tile" data-modal-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill / Receipt — ${escHtml(a.id)} (${escHtml(r?.name || "")})">
-                  <img src="${a.billPhoto}" alt="Bill photo" style="height:110px;" />
-                  <div class="photo-caption">BILL / RECEIPT PHOTO</div>
-                </div>
-                <div class="photo-tile" data-modal-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(actLabel)} (${escHtml(r?.name || "")})">
-                  <img src="${a.activityPhoto}" alt="Activity photo" style="height:110px;" />
-                  <div class="photo-caption">ACTIVITY PHOTO PROOF</div>
-                </div>
+              <div style="margin-top:10px;">
+                ${renderProofPairForActivity(a, 100)}
               </div>
             </div>`;
           }).join("")}
@@ -1998,9 +2206,7 @@ import {
 
     openModal(`Complete Activity Report — ${activityType}`, bodyHtml, footHtml, true);
     const mb = document.getElementById("modalBody");
-    mb.querySelectorAll("[data-modal-lightbox]").forEach(el => {
-      el.onclick = () => openLightbox(el.dataset.modalLightbox, el.dataset.lbtitle);
-    });
+    bindProofPreviewClicks(mb);
     mb.querySelectorAll("[data-modal-rep-ledger]").forEach(btn => {
       btn.onclick = () => { closeModal(); openRepDrawer(btn.dataset.modalRepLedger); };
     });
@@ -2061,16 +2267,9 @@ import {
 
       ${a.rejectReason ? `<div class="notice danger"><strong>Rejection Reason:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
 
-      <strong class="small muted" style="display:block; margin-bottom:8px;">ATTACHED PHOTO PROOFS (INCLUDED IN PRINT / PDF)</strong>
-      <div class="photo-pair" style="margin-bottom:18px;">
-        <div class="photo-tile" data-sa-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill / Receipt — ${escHtml(a.id)}">
-          <img src="${a.billPhoto}" alt="Bill photo" style="height:190px; object-fit:contain; background:#f8fafc;" />
-          <div class="photo-caption">BILL / RECEIPT PHOTO</div>
-        </div>
-        <div class="photo-tile" data-sa-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(actLabel)}">
-          <img src="${a.activityPhoto}" alt="Activity photo" style="height:190px; object-fit:contain; background:#f8fafc;" />
-          <div class="photo-caption">ACTIVITY PHOTO PROOF</div>
-        </div>
+      <strong class="small muted" style="display:block; margin-bottom:8px;">ATTACHED PROOF FILES — PHOTOS &amp; PDFs (PHOTOS INCLUDED IN PRINT / PDF)</strong>
+      <div style="margin-bottom:18px;">
+        ${renderProofPairForActivity(a, 145)}
       </div>
 
       <strong class="small muted" style="display:block; margin-bottom:8px;">COMPLETE ACTIVITY REPORT FOR ${escHtml((r?.name || "").toUpperCase())} (${repActs.length} ACTIVITIES)</strong>
@@ -2112,9 +2311,7 @@ import {
 
     openModal(`${actLabel} — ${r?.name || ""}`, bodyHtml, footHtml, true);
     const mb = document.getElementById("modalBody");
-    mb.querySelectorAll("[data-sa-lightbox]").forEach(el => {
-      el.onclick = () => openLightbox(el.dataset.saLightbox, el.dataset.lbtitle);
-    });
+    bindProofPreviewClicks(mb);
     mb.querySelectorAll("[data-jump-act]").forEach(tr => {
       tr.onclick = () => openSingleActivityReportModal(tr.dataset.jumpAct);
     });
@@ -2197,13 +2394,8 @@ import {
             </div>
           </div>
           ${a.rejectReason ? `<div class="notice danger" style="margin:8px 0 0; padding:6px 10px;">Rejected: ${escHtml(a.rejectReason)}</div>` : ""}
-          <div class="photo-pair" style="margin-top:9px;">
-            <div class="photo-tile" data-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill Photo — ${escHtml(a.id)}">
-              <img src="${a.billPhoto}" alt="Bill photo" style="height:82px;"/><div class="photo-caption">BILL / RECEIPT</div>
-            </div>
-            <div class="photo-tile" data-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(a.id)}">
-              <img src="${a.activityPhoto}" alt="Activity photo" style="height:82px;"/><div class="photo-caption">ACTIVITY PHOTO</div>
-            </div>
+          <div style="margin-top:9px;">
+            ${renderProofPairForActivity(a, 82)}
           </div>
           <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-secondary btn-sm" data-email-act="${a.id}">✉ Email Manager</button>
@@ -2242,9 +2434,7 @@ import {
       ui.view = "submit";
       render();
     };
-    document.getElementById("drawerBody").querySelectorAll("[data-lightbox]").forEach(el => {
-      el.onclick = () => openLightbox(el.dataset.lightbox, el.dataset.lbtitle);
-    });
+    bindProofPreviewClicks(document.getElementById("drawerBody"));
     document.getElementById("drawerBody").querySelectorAll("[data-open-act]").forEach(el => {
       el.onclick = () => {
         document.getElementById("drawerBackdrop").classList.remove("open");
@@ -2729,7 +2919,7 @@ import {
       const pctSpent = ms.given ? (ms.approved / ms.given) * 100 : 0;
       const pctPend = ms.given ? (ms.pending / ms.given) * 100 : 0;
       const pctAvail = ms.given ? (ms.totalFinalBalance / ms.given) * 100 : 0;
-      const expanded = ui.expandedManager === m.id;
+      const expanded = ui.role === "manager" || ui.expandedManager === m.id;
       const myReps = state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep));
       return `
         <tr class="clickable" data-expand-m="${m.id}">
@@ -2791,7 +2981,9 @@ import {
       ${renderFilterBar(false)}
       <div class="notice">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <span>Click any <strong>Manager row</strong> below to expand and inspect exact funds distributed to every medical rep and each rep's final balance.${periodOn ? " <strong>Approved &amp; Pending reflect the selected period; Final Balance reflects closing balance as of period end.</strong>" : ""}</span>
+        <span>${ui.role === "manager"
+          ? `Showing your assigned team's rep reports automatically. Use <strong>View Ledger</strong>, <strong>CSV</strong>, <strong>Export Activity Details CSV</strong>, or <strong>Print / PDF</strong>.`
+          : `Click any <strong>Manager row</strong> below to expand and inspect exact funds distributed to every medical rep and each rep's final balance.`}${periodOn ? " <strong>Approved &amp; Pending reflect the selected period; Final Balance reflects closing balance as of period end.</strong>" : ""}</span>
       </div>
       <div class="card">
         <div class="card-header">
@@ -2900,10 +3092,16 @@ import {
     return `"${String(v ?? "").replace(/"/g, '""')}"`;
   }
 
-  function formatPhotoCell(val) {
-    if (!val) return "Missing";
-    if (/^https?:\/\//i.test(val)) return val;
-    return "Attached (Stored in App)";
+  function formatFilesCell(files) {
+    if (!Array.isArray(files) || !files.length) return "Missing";
+    const urls = files.filter(f => /^https?:\/\//i.test(f.url || "")).map(f => f.url);
+    if (urls.length === files.length) return urls.join(" ; ");
+    const pdfCount = files.filter(f => isPdfFile(f)).length;
+    const imgCount = files.length - pdfCount;
+    const parts = [];
+    if (imgCount) parts.push(`${imgCount} photo${imgCount === 1 ? "" : "s"}`);
+    if (pdfCount) parts.push(`${pdfCount} PDF`);
+    return `${files.length} file(s): ${parts.join(", ")} (Stored in App)`;
   }
 
   function downloadCsvFile(lines, filename) {
@@ -2968,8 +3166,8 @@ import {
         a.reviewedBy || "",
         a.reviewedAt || "",
         a.rejectReason || "",
-        formatPhotoCell(a.billPhoto),
-        formatPhotoCell(a.activityPhoto),
+        formatFilesCell(getActivityFiles(a, "bill")),
+        formatFilesCell(getActivityFiles(a, "activity")),
         rs.received,
         rs.available
       ].map(csvCell).join(","));
@@ -3040,12 +3238,28 @@ import {
       const cards = repList.map(a => {
         const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
         const statusCls = a.status === "approved" ? "st-app" : a.status === "rejected" ? "st-rej" : "st-pen";
-        const billBlock = a.billPhoto
-          ? `<div class="proof-img-box"><div class="proof-cap">Bill / Receipt Photo</div><img src="${escHtml(a.billPhoto)}" alt="Bill / Receipt Photo" /></div>`
-          : `<div class="proof-img-box missing"><div class="proof-cap">Bill / Receipt Photo</div><div class="missing-txt">No bill photo attached</div></div>`;
-        const actBlock = a.activityPhoto
-          ? `<div class="proof-img-box"><div class="proof-cap">Activity Event Photo</div><img src="${escHtml(a.activityPhoto)}" alt="Activity Event Photo" /></div>`
-          : `<div class="proof-img-box missing"><div class="proof-cap">Activity Event Photo</div><div class="missing-txt">No activity photo attached</div></div>`;
+        const bills = getActivityFiles(a, "bill");
+        const actFiles = getActivityFiles(a, "activity");
+        const renderPrintTile = (f, idx, label) => {
+          if (isPdfFile(f)) {
+            const isHttp = /^https?:\/\//i.test(f.url || "");
+            return `<div class="proof-img-box proof-pdf-box">
+              <div class="proof-cap">${label} PDF #${idx + 1}</div>
+              <div class="pdf-print-inner">
+                <span class="pdf-print-badge">PDF</span>
+                <div class="pdf-print-name">${escHtml(f.name)}</div>
+                ${isHttp ? `<a href="${escHtml(f.url)}" target="_blank" style="font-size:10px; color:#0f766e;">Open PDF link</a>` : `<div class="sub">Attached PDF — open/download inside app</div>`}
+              </div>
+            </div>`;
+          }
+          return `<div class="proof-img-box"><div class="proof-cap">${label} #${idx + 1}</div><img src="${escHtml(f.url)}" alt="${escHtml(f.name)}" /></div>`;
+        };
+        const billHtml = bills.length
+          ? bills.map((f, i) => renderPrintTile(f, i, "Bill / Receipt")).join("")
+          : `<div class="proof-img-box missing"><div class="proof-cap">Bill / Receipt</div><div class="missing-txt">No bill attached</div></div>`;
+        const actHtml = actFiles.length
+          ? actFiles.map((f, i) => renderPrintTile(f, i, "Activity Proof")).join("")
+          : `<div class="proof-img-box missing"><div class="proof-cap">Activity Proof</div><div class="missing-txt">No activity proof attached</div></div>`;
         return `<div class="proof-card">
           <div class="proof-head">
             <div>
@@ -3059,7 +3273,7 @@ import {
             </div>
             <div class="num right" style="font-size:15px; font-weight:800; color:#0f766e; white-space:nowrap;">${escHtml(fmtMoney(a.amount, a.countryId))}</div>
           </div>
-          <div class="proof-imgs">${billBlock}${actBlock}</div>
+          <div class="proof-imgs">${billHtml}${actHtml}</div>
         </div>`;
       }).join("");
       return `<div class="rep-proof-group">
@@ -3125,6 +3339,10 @@ import {
         .proof-img-box { border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #f8fafc; text-align: center; }
         .proof-cap { background: #0f172a; color: #fff; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 6px; }
         .proof-img-box img { display: block; width: 100%; max-height: 220px; object-fit: contain; background: #f8fafc; }
+        .proof-pdf-box { background: #fef2f2; }
+        .pdf-print-inner { padding: 20px 10px; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+        .pdf-print-badge { background: #dc2626; color: #fff; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px; }
+        .pdf-print-name { font-size: 11px; font-weight: 700; color: #0f172a; word-break: break-word; }
         .proof-img-box.missing .missing-txt { padding: 36px 8px; color: #64748b; font-style: italic; }
         .hide-photos .proof-section { display: none !important; }
         .foot { margin-top: 14px; font-size: 10px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }
@@ -3256,15 +3474,8 @@ import {
                 <strong>Stakeholder (${escHtml(a.stakeholderType)}):</strong> ${escHtml(a.stakeholderName)}
               </div>
               <div class="small muted">${escHtml(a.notes)}</div>
-              <div class="photo-pair">
-                <div class="photo-tile" data-lightbox="${escHtml(a.billPhoto)}" data-lbtitle="Bill / Receipt — ${escHtml(a.id)} (${fmtMoney(a.amount, a.countryId)})">
-                  <img src="${a.billPhoto}" alt="Bill photo" />
-                  <div class="photo-caption">BILL / RECEIPT PHOTO</div>
-                </div>
-                <div class="photo-tile" data-lightbox="${escHtml(a.activityPhoto)}" data-lbtitle="Activity Photo — ${escHtml(actLabel)}">
-                  <img src="${a.activityPhoto}" alt="Activity photo" />
-                  <div class="photo-caption">ACTIVITY PHOTO PROOF</div>
-                </div>
+              <div style="margin-top:4px;">
+                ${renderProofPairForActivity(a, 108)}
               </div>
               ${a.rejectReason ? `<div class="notice danger" style="margin:0;"><strong>Rejection Reason:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
               ${a.status !== "pending" ? `<div class="small muted">Reviewed by <strong>${escHtml(a.reviewedBy || mgr?.name)}</strong> on ${a.reviewedAt}</div>` : `<div class="small muted">Assigned Manager: <strong>${escHtml(mgr?.name)}</strong></div>`}
@@ -3296,7 +3507,7 @@ import {
       };
     });
     el.querySelectorAll("[data-atab]").forEach(b => { b.onclick = () => { ui.approvalTab = b.dataset.atab; render(); }; });
-    el.querySelectorAll("[data-lightbox]").forEach(tile => { tile.onclick = () => openLightbox(tile.dataset.lightbox, tile.dataset.lbtitle); });
+    bindProofPreviewClicks(el);
     el.querySelectorAll("[data-open-rep]").forEach(b => { b.onclick = () => openRepDrawer(b.dataset.openRep); });
     el.querySelectorAll("[data-approve]").forEach(b => {
       b.onclick = async () => {
@@ -3348,20 +3559,39 @@ import {
       return `<option value="${m.id}">${escHtml(m.name)} — ${escHtml(getCountry(m.countryId)?.name)} / ${escHtml(getTeam(m.teamId)?.name)} (Pool: ${fmtMoney(ms.undistributed, m.countryId)})</option>`;
     }).join("");
     const activeMgrId = ui.role === "manager" ? ui.actorId : state.managers[0]?.id;
-    const distReps = ui.role === "manager" ? state.reps.filter(r => r.managerId === ui.actorId) : state.reps;
-    const activeRepId = ui.role === "rep" ? ui.actorId : state.reps[0]?.id;
+    const distReps = ui.role === "manager"
+      ? state.reps.filter(r => r.managerId === ui.actorId)
+      : ui.role === "rep"
+        ? state.reps.filter(r => r.id === ui.actorId)
+        : state.reps;
+    const activeRepId = ui.role === "rep" ? ui.actorId : (distReps[0]?.id || state.reps[0]?.id);
 
-    // Combined ledger
+    // Combined ledger strictly scoped by role
     const ledger = [];
-    state.allocations.forEach(a => ledger.push({ type: "alloc", label: "Company → Manager", badge: "badge-blue", date: a.date, id: a.id, who: getManager(a.managerId)?.name, sub: `${getCountry(a.countryId)?.name} · ${getTeam(a.teamId)?.name}`, note: a.note, amount: a.amount, countryId: a.countryId }));
-    state.distributions.forEach(d => ledger.push({ type: "dist", label: "Manager → Rep", badge: "badge-teal", date: d.date, id: d.id, who: `${getManager(d.managerId)?.name} → ${getRep(d.repId)?.name}`, sub: `${getCountry(d.countryId)?.name} · ${getTeam(d.teamId)?.name}`, note: d.note, amount: d.amount, countryId: d.countryId }));
-    state.repReports.forEach(r => ledger.push({ type: "report", label: "Rep Funds Received", badge: "badge-violet", date: r.date, id: r.id, who: getRep(r.repId)?.name, sub: `${r.reference} · ${getTeam(r.teamId)?.name}`, note: r.note, amount: r.amount, countryId: r.countryId }));
+    state.allocations.forEach(a => {
+      if (ui.role === "rep") return;
+      if (ui.role === "manager" && a.managerId !== ui.actorId) return;
+      ledger.push({ type: "alloc", label: "Company → Manager", badge: "badge-blue", date: a.date, id: a.id, who: getManager(a.managerId)?.name, sub: `${getCountry(a.countryId)?.name} · ${getTeam(a.teamId)?.name}`, note: a.note, amount: a.amount, countryId: a.countryId });
+    });
+    state.distributions.forEach(d => {
+      if (ui.role === "manager" && d.managerId !== ui.actorId) return;
+      if (ui.role === "rep" && d.repId !== ui.actorId) return;
+      ledger.push({ type: "dist", label: "Manager → Rep", badge: "badge-teal", date: d.date, id: d.id, who: `${getManager(d.managerId)?.name} → ${getRep(d.repId)?.name}`, sub: `${getCountry(d.countryId)?.name} · ${getTeam(d.teamId)?.name}`, note: d.note, amount: d.amount, countryId: d.countryId });
+    });
+    state.repReports.forEach(r => {
+      if (ui.role === "manager" && r.managerId !== ui.actorId) return;
+      if (ui.role === "rep" && r.repId !== ui.actorId) return;
+      ledger.push({ type: "report", label: "Rep Funds Received", badge: "badge-violet", date: r.date, id: r.id, who: getRep(r.repId)?.name, sub: `${r.reference} · ${getTeam(r.teamId)?.name}`, note: r.note, amount: r.amount, countryId: r.countryId });
+    });
     ledger.sort((a, b) => b.date.localeCompare(a.date));
     const shown = ui.fundTab === "all" ? ledger : ledger.filter(x => x.type === ui.fundTab);
 
+    const showAllocCard = ui.role === "admin";
+    const showDistCard = ui.role !== "rep";
+
     el.innerHTML = `
-      <div class="grid-equal">
-        <div class="card">
+      ${(showAllocCard || showDistCard) ? `<div class="${showAllocCard && showDistCard ? "grid-equal" : "mb-16"}">
+        ${showAllocCard ? `<div class="card">
           <div class="card-header">
             <div><h2 class="card-title">1. Allocate Fund to Manager</h2><div class="card-sub">Company budget → Manager pool</div></div>
             <span class="badge badge-blue">Admin</span>
@@ -3387,11 +3617,11 @@ import {
             </div>
             <div style="margin-top:14px;"><button class="btn btn-primary" type="submit">Allocate to Manager</button></div>
           </form>
-        </div>
+        </div>` : ""}
 
-        <div class="card">
+        ${showDistCard ? `<div class="card">
           <div class="card-header">
-            <div><h2 class="card-title">2. Distribute Fund to Medical Rep</h2><div class="card-sub">Manager pool → Rep advance balance</div></div>
+            <div><h2 class="card-title">${showAllocCard ? "2. " : ""}Distribute Fund to Medical Rep</h2><div class="card-sub">Manager pool → Rep advance balance</div></div>
             <span class="badge badge-teal">Manager</span>
           </div>
           <form class="card-body" id="formDist">
@@ -3420,20 +3650,20 @@ import {
             </div>
             <div style="margin-top:14px;"><button class="btn btn-primary" type="submit">Distribute to Rep</button></div>
           </form>
-        </div>
-      </div>
+        </div>` : ""}
+      </div>` : ""}
 
       <div class="card mb-16">
         <div class="card-header">
-          <div><h2 class="card-title">3. Delegate Report: Funds Received</h2><div class="card-sub">Each medical rep logs and confirms the money they received into their running balance</div></div>
+          <div><h2 class="card-title">${showAllocCard ? "3. " : showDistCard ? "2. " : ""}Delegate Report: Funds Received</h2><div class="card-sub">Each medical rep logs and confirms the money they received into their running balance</div></div>
           <span class="badge badge-violet">Medical Rep</span>
         </div>
         <form class="card-body" id="formRepReport">
           <div class="form-grid">
             <div class="form-field">
               <label>Delegate / Rep <span class="req">*</span></label>
-              <select id="rrRep">
-                ${state.reps.map(r => `<option value="${r.id}" ${r.id === activeRepId ? "selected" : ""}>${escHtml(r.code)} — ${escHtml(r.name)}</option>`).join("")}
+              <select id="rrRep" ${ui.role === "rep" ? "disabled" : ""}>
+                ${distReps.map(r => `<option value="${r.id}" ${r.id === activeRepId ? "selected" : ""}>${escHtml(r.code)} — ${escHtml(r.name)}</option>`).join("")}
               </select>
             </div>
             <div class="form-field">
@@ -3483,7 +3713,8 @@ import {
 
     el.querySelectorAll("[data-ftab]").forEach(b => { b.onclick = () => { ui.fundTab = b.dataset.ftab; render(); }; });
 
-    document.getElementById("formAlloc").onsubmit = async e => {
+    const formAllocEl = document.getElementById("formAlloc");
+    if (formAllocEl) formAllocEl.onsubmit = async e => {
       e.preventDefault();
       const mid = document.getElementById("allocMgr").value;
       const amt = Number(document.getElementById("allocAmt").value);
@@ -3501,7 +3732,8 @@ import {
       render();
     };
 
-    document.getElementById("formDist").onsubmit = async e => {
+    const formDistEl = document.getElementById("formDist");
+    if (formDistEl) formDistEl.onsubmit = async e => {
       e.preventDefault();
       const rid = document.getElementById("distRep").value;
       const amt = Number(document.getElementById("distAmt").value);
@@ -3545,11 +3777,22 @@ import {
   }
 
   // ==================== VIEW: SUBMIT CRM ACTIVITY ====================
-  let draftBillPhoto = null;
-  let draftActivityPhoto = null;
+  let draftBillFiles = [];
+  let draftActivityFiles = [];
 
   function renderSubmit(el) {
-    const selectedRepId = (ui.role === "rep" && ui.actorId) ? ui.actorId : (state.reps[0]?.id);
+    const allowedReps = ui.role === "rep"
+      ? state.reps.filter(r => r.id === ui.actorId)
+      : ui.role === "manager"
+        ? state.reps.filter(r => r.managerId === ui.actorId)
+        : state.reps;
+    if (!allowedReps.length) {
+      el.innerHTML = `<div class="card empty-state"><strong>No Medical Reps assigned to this team yet.</strong><div class="small muted" style="margin-top:6px;">Ask an Admin to assign a medical rep under your team before submitting activities.</div></div>`;
+      return;
+    }
+    const selectedRepId = (ui.role === "rep" && ui.actorId && allowedReps.some(r => r.id === ui.actorId))
+      ? ui.actorId
+      : allowedReps[0].id;
     const rep = getRep(selectedRepId);
     const rs = repStats(rep.id);
     const today = new Date().toISOString().slice(0, 10);
@@ -3574,8 +3817,8 @@ import {
           <div class="form-grid">
             <div class="form-field">
               <label>Medical Rep / Delegate <span class="req">*</span></label>
-              <select id="subRep">
-                ${state.reps.map(r => {
+              <select id="subRep" ${ui.role === "rep" ? "disabled" : ""}>
+                ${allowedReps.map(r => {
                   const rstat = repStats(r.id);
                   return `<option value="${r.id}" ${r.id === rep.id ? "selected" : ""}>${escHtml(r.code)} — ${escHtml(r.name)} (${escHtml(getTeam(r.teamId)?.name)} · Avl: ${fmtMoney(rstat.available, r.countryId)})</option>`;
                 }).join("")}
@@ -3624,31 +3867,28 @@ import {
 
           <div style="margin-top:18px;">
             <label style="font-size:12px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:8px;">
-              MANDATORY PHOTO PROOF <span style="color:var(--rose)">*</span> (Submission blocked until both are attached)
+              MANDATORY PROOF FILES <span style="color:var(--rose)">*</span> — Up to <strong>5 photos or PDFs</strong> for Bills &amp; up to <strong>5 photos or PDFs</strong> for Activity Proof
             </label>
             <div class="upload-grid">
-              <div class="upload-box ${draftBillPhoto ? "filled" : ""}" id="billBox">
-                ${draftBillPhoto
-                  ? `<img src="${draftBillPhoto}" class="upload-preview" id="billPrev" alt="Bill preview"/>`
-                  : `<div style="padding:18px 8px; color:var(--text-subtle);"><strong>1. Photo of the Bill / Receipt</strong><div class="small">Upload clear invoice or receipt image</div></div>`}
-                <input type="file" id="billFile" accept="image/*" style="display:none;" />
+              <div class="upload-box" id="billBox">
+                <div id="billBoxContent"></div>
+                <input type="file" id="billFile" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />
                 <div class="upload-actions">
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickBill">Upload Bill Photo</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickBill">+ Add Photos / PDF</button>
                   <button type="button" class="btn btn-ghost btn-sm" id="btnSampleBill">Use Sample Receipt</button>
                 </div>
               </div>
 
-              <div class="upload-box ${draftActivityPhoto ? "filled" : ""}" id="actBox">
-                ${draftActivityPhoto
-                  ? `<img src="${draftActivityPhoto}" class="upload-preview" id="actPrev" alt="Activity preview"/>`
-                  : `<div style="padding:18px 8px; color:var(--text-subtle);"><strong>2. Photo of the Activity</strong><div class="small">Dinner meeting, CME, Staff Meet, etc.</div></div>`}
-                <input type="file" id="actFile" accept="image/*" style="display:none;" />
+              <div class="upload-box" id="actBox">
+                <div id="actBoxContent"></div>
+                <input type="file" id="actFile" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />
                 <div class="upload-actions">
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickAct">Upload Activity Photo</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickAct">+ Add Photos / PDF</button>
                   <button type="button" class="btn btn-ghost btn-sm" id="btnSampleAct">Use Sample Event</button>
                 </div>
               </div>
             </div>
+            <div class="form-hint" style="margin-top:6px;">Tip: On the free Firebase Spark plan, keep combined file size per activity under ~900 KB (compressed photos are ~50–80 KB each). Enable Firebase Storage for larger multi-page PDFs.</div>
           </div>
 
           <div class="flex-between" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border); flex-wrap:wrap;">
@@ -3692,35 +3932,98 @@ import {
       document.getElementById("otherActWrap").style.display = subActivity.value.toLowerCase().startsWith("other") ? "flex" : "none";
     };
 
-    // File pickers (compressed client-side before upload / storage)
+    // Multi-file upload boxes (up to 5 photos/PDFs each — re-renders box only so form inputs stay intact)
+    const renderDraftUploadBoxes = () => {
+      const renderBox = (kind, list, boxId, contentId, title, sub) => {
+        const box = document.getElementById(boxId);
+        const content = document.getElementById(contentId);
+        if (!box || !content) return;
+        box.classList.toggle("filled", list.length > 0);
+        if (list.length > 0) box.classList.remove("missing");
+        const countBadge = `<span class="upload-count">${list.length} / ${MAX_PROOF_FILES} attached</span>`;
+        if (!list.length) {
+          content.innerHTML = `<div style="padding:14px 8px; color:var(--text-subtle);"><strong>${title}</strong><div class="small" style="margin:3px 0 6px;">${sub}</div>${countBadge}</div>`;
+          return;
+        }
+        const thumbs = list.map((f, idx) => {
+          const inner = isPdfFile(f)
+            ? `<div class="pdf-tile" data-draft-prev="${kind}" data-draft-idx="${idx}" title="${escHtml(f.name)}"><span class="pdf-badge">PDF</span><span class="pdf-name">${escHtml(f.name)}</span></div>`
+            : `<img src="${escHtml(f.url)}" alt="${escHtml(f.name)}" data-draft-prev="${kind}" data-draft-idx="${idx}" />`;
+          return `<div class="proof-thumb">${inner}<button type="button" class="thumb-del" data-draft-del="${kind}" data-draft-idx="${idx}" title="Remove file">×</button></div>`;
+        }).join("");
+        content.innerHTML = `<div><strong>${title}</strong> <span class="upload-count" style="margin-left:6px;">${list.length} / ${MAX_PROOF_FILES}</span></div><div class="proof-thumb-grid">${thumbs}</div>`;
+      };
+
+      renderBox("bill", draftBillFiles, "billBox", "billBoxContent", "1. Bills / Receipts", "Upload 1–5 photos or PDF invoices");
+      renderBox("activity", draftActivityFiles, "actBox", "actBoxContent", "2. Activity Proof", "Upload 1–5 dinner/CME photos or PDFs");
+
+      const pickBillBtn = document.getElementById("btnPickBill");
+      const pickActBtn = document.getElementById("btnPickAct");
+      if (pickBillBtn) pickBillBtn.disabled = draftBillFiles.length >= MAX_PROOF_FILES;
+      if (pickActBtn) pickActBtn.disabled = draftActivityFiles.length >= MAX_PROOF_FILES;
+
+      el.querySelectorAll("[data-draft-del]").forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          const idx = Number(btn.dataset.draftIdx);
+          if (btn.dataset.draftDel === "bill") draftBillFiles.splice(idx, 1);
+          else draftActivityFiles.splice(idx, 1);
+          renderDraftUploadBoxes();
+        };
+      });
+      el.querySelectorAll("[data-draft-prev]").forEach(node => {
+        node.onclick = () => {
+          const idx = Number(node.dataset.draftIdx);
+          const f = node.dataset.draftPrev === "bill" ? draftBillFiles[idx] : draftActivityFiles[idx];
+          if (f) openProofPreview(f, f.name);
+        };
+      });
+    };
+    renderDraftUploadBoxes();
+
+    const addFilesToList = async (files, targetArr, label) => {
+      const arr = Array.from(files || []);
+      if (!arr.length) return;
+      const slots = MAX_PROOF_FILES - targetArr.length;
+      if (slots <= 0) return toast(`Maximum ${MAX_PROOF_FILES} files allowed for ${label}.`, "warn");
+      const picked = arr.slice(0, slots);
+      if (arr.length > slots) toast(`Only first ${slots} file(s) added (max ${MAX_PROOF_FILES} for ${label}).`, "warn");
+      for (const f of picked) {
+        try {
+          const obj = await readProofFile(f);
+          targetArr.push(obj);
+        } catch (err) {
+          toast(err?.message || `Could not load ${f.name}.`, "error");
+        }
+      }
+      renderDraftUploadBoxes();
+    };
+
     document.getElementById("btnPickBill").onclick = () => document.getElementById("billFile").click();
     document.getElementById("btnPickAct").onclick = () => document.getElementById("actFile").click();
     document.getElementById("billFile").onchange = async e => {
-      const f = e.target.files[0]; if (!f) return;
-      try { draftBillPhoto = await compressImageFile(f); renderSubmit(el); }
-      catch (err) { toast("Could not load bill image.", "error"); }
+      await addFilesToList(e.target.files, draftBillFiles, "Bills / Receipts");
+      e.target.value = "";
     };
     document.getElementById("actFile").onchange = async e => {
-      const f = e.target.files[0]; if (!f) return;
-      try { draftActivityPhoto = await compressImageFile(f); renderSubmit(el); }
-      catch (err) { toast("Could not load activity image.", "error"); }
+      await addFilesToList(e.target.files, draftActivityFiles, "Activity Proof");
+      e.target.value = "";
     };
 
     document.getElementById("btnSampleBill").onclick = () => {
+      if (draftBillFiles.length >= MAX_PROOF_FILES) return toast(`Maximum ${MAX_PROOF_FILES} files reached.`, "warn");
       const r = getRep(subRep.value);
       const amt = Number(subAmount.value || 350);
-      draftBillPhoto = makeBillSvg(subActivity.value, amt, getCountry(r.countryId)?.currency || "EUR", document.getElementById("subDate").value, "INV-DEMO");
-      renderSubmit(el);
+      const url = makeBillSvg(subActivity.value, amt, getCountry(r.countryId)?.currency || "EUR", document.getElementById("subDate").value, `INV-DEMO-${draftBillFiles.length + 1}`);
+      draftBillFiles.push({ name: `Sample_Receipt_${draftBillFiles.length + 1}.svg`, mimeType: "image/svg+xml", url });
+      renderDraftUploadBoxes();
     };
     document.getElementById("btnSampleAct").onclick = () => {
-      draftActivityPhoto = makeEventSvg(subActivity.value, document.getElementById("subStName").value || "Doctors & Pharmacists", document.getElementById("subDate").value, "#0f766e", "#1e3a5f");
-      renderSubmit(el);
+      if (draftActivityFiles.length >= MAX_PROOF_FILES) return toast(`Maximum ${MAX_PROOF_FILES} files reached.`, "warn");
+      const url = makeEventSvg(subActivity.value, document.getElementById("subStName").value || "Doctors & Pharmacists", document.getElementById("subDate").value, "#0f766e", "#1e3a5f");
+      draftActivityFiles.push({ name: `Sample_Event_${draftActivityFiles.length + 1}.svg`, mimeType: "image/svg+xml", url });
+      renderDraftUploadBoxes();
     };
-
-    const bp = document.getElementById("billPrev");
-    if (bp) bp.onclick = () => openLightbox(draftBillPhoto, "Bill / Receipt Preview");
-    const ap = document.getElementById("actPrev");
-    if (ap) ap.onclick = () => openLightbox(draftActivityPhoto, "Activity Photo Preview");
 
     document.getElementById("formSubmitAct").onsubmit = async e => {
       e.preventDefault();
@@ -3732,10 +4035,10 @@ import {
       if (actType.toLowerCase().startsWith("other") && !otherText) {
         return toast("Please specify the custom 'Other:' activity name.", "error");
       }
-      if (!draftBillPhoto || !draftActivityPhoto) {
-        document.getElementById("billBox").classList.toggle("missing", !draftBillPhoto);
-        document.getElementById("actBox").classList.toggle("missing", !draftActivityPhoto);
-        return toast("Both Bill photo and Activity photo are mandatory.", "error");
+      if (!draftBillFiles.length || !draftActivityFiles.length) {
+        document.getElementById("billBox").classList.toggle("missing", !draftBillFiles.length);
+        document.getElementById("actBox").classList.toggle("missing", !draftActivityFiles.length);
+        return toast("Attach at least 1 Bill file and 1 Activity proof file (photo or PDF).", "error");
       }
       const rstat = repStats(r.id);
       if (amt > rstat.available) {
@@ -3745,10 +4048,21 @@ import {
       if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Uploading & Saving…"; }
       const c = getCountry(r.countryId);
       const basePath = `proofs/${(c?.code || r.countryId).toLowerCase()}/${r.teamId}/${r.code || r.id}/${actId}`;
-      const [billUrl, actUrl] = await Promise.all([
-        uploadProofPhoto(draftBillPhoto, `${basePath}/bill.jpg`),
-        uploadProofPhoto(draftActivityPhoto, `${basePath}/activity.jpg`)
+
+      const uploadList = async (files, kind) => Promise.all(files.map(async (f, idx) => {
+        const ext = isPdfFile(f) ? "pdf" : "jpg";
+        const uploadedUrl = await uploadProofPhoto(f.url, `${basePath}/${kind}_${idx + 1}.${ext}`);
+        return { name: f.name, mimeType: f.mimeType, url: uploadedUrl };
+      }));
+
+      const [billFiles, activityFiles] = await Promise.all([
+        uploadList(draftBillFiles, "bill"),
+        uploadList(draftActivityFiles, "activity")
       ]);
+
+      const firstBillHttp = billFiles[0] && /^https?:\/\//i.test(billFiles[0].url) ? billFiles[0].url : "";
+      const firstActHttp = activityFiles[0] && /^https?:\/\//i.test(activityFiles[0].url) ? activityFiles[0].url : "";
+
       const newAct = {
         id: actId,
         date: document.getElementById("subDate").value,
@@ -3758,17 +4072,27 @@ import {
         stakeholderType: document.getElementById("subStType").value,
         stakeholderName: document.getElementById("subStName").value.trim(),
         amount: amt,
-        notes: document.getElementById("subNotes").value.trim() || `${actType} submitted with photo proofs.`,
-        billPhoto: billUrl,
-        activityPhoto: actUrl,
+        notes: document.getElementById("subNotes").value.trim() || `${actType} submitted with ${billFiles.length} bill & ${activityFiles.length} activity file(s).`,
+        billFiles,
+        activityFiles,
+        billPhoto: firstBillHttp,
+        activityPhoto: firstActHttp,
         status: "pending",
         rejectReason: "",
         reviewedBy: "",
         reviewedAt: ""
       };
+
+      // Firestore 1 MB document safety guard when storing base64 directly (Spark free plan)
+      const approxBytes = JSON.stringify(newAct).length;
+      if (approxBytes > 920000) {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Submit Activity & Deduct Balance"; }
+        return toast(`Total file size (~${Math.round(approxBytes / 1024)} KB) exceeds Firestore's ~900 KB limit on the free Spark plan. Remove a large PDF/photo or enable Firebase Storage.`, "error");
+      }
+
       state.activities.unshift(newAct);
-      draftBillPhoto = null;
-      draftActivityPhoto = null;
+      draftBillFiles = [];
+      draftActivityFiles = [];
       await persistActivity(newAct);
       updateGlobalChrome();
 
@@ -4049,17 +4373,45 @@ import {
 
       <div class="card mb-16">
         <div class="card-header">
-          <div><h2 class="card-title">User Accounts &amp; Role Access (Firebase Auth)</h2><div class="card-sub">Map Firebase Auth emails to Admin, Manager, or Medical Rep roles</div></div>
-          <span class="badge ${state.requireAuth ? "badge-approved" : "badge-slate"}">${state.requireAuth ? "Sign-In Required" : "Demo Switcher Open"}</span>
+          <div><h2 class="card-title">User Accounts &amp; Role Access (Firebase Auth)</h2><div class="card-sub">Create individual Login IDs + unique passwords without leaving the app (never signs you out)</div></div>
+          <div class="flex-center" style="flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="btnOpenBulkLogins">Bulk Create Logins (Unmapped Reps &amp; Managers)</button>
+            <span class="badge ${state.requireAuth ? "badge-approved" : "badge-slate"}">${state.requireAuth ? "Sign-In Required" : "Demo Switcher Open"}</span>
+          </div>
         </div>
         <div class="card-body">
           <label class="toggle-row">
             <div>
               <strong>Require Sign-In for all users</strong>
-              <div class="small muted">When ON, visitors must sign in with Firebase Auth and are locked to their assigned role below.</div>
+              <div class="small muted">When ON, visitors must sign in with Firebase Auth and are locked to their assigned role (Managers see only their reps; Reps see only themselves).</div>
             </div>
             <input type="checkbox" id="chkRequireAuth" ${state.requireAuth ? "checked" : ""} />
           </label>
+
+          <form id="formCreateLogin" style="padding:12px; border:1px solid #99f6e4; background:#f0fdfa; border-radius:10px; margin-bottom:14px;">
+            <div class="small fw-700" style="color:var(--primary-text); margin-bottom:8px;">1-Click Create Firebase Login &amp; Assign Role</div>
+            <div class="form-grid" style="grid-template-columns: 0.9fr 1.2fr 1.3fr 1.1fr auto; align-items:end; gap:10px;">
+              <div class="form-field"><label>Role</label>
+                <select id="clRole">
+                  <option value="rep">Medical Rep</option>
+                  <option value="manager">Manager</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div class="form-field" id="clActorWrap"><label>Person</label><select id="clActor"></select></div>
+              <div class="form-field"><label>Login Email <span class="req">*</span></label><input type="email" id="clEmail" placeholder="mcacamr7@mllexp.com" required /></div>
+              <div class="form-field"><label>Password <span class="req">*</span></label>
+                <div class="flex-center" style="gap:4px;">
+                  <input type="text" id="clPass" minlength="6" required style="flex:1; min-width:100px; font-family:monospace;" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnGenPass" title="Generate new unique password">New</button>
+                </div>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit" style="height:38px;">+ Create Login</button>
+            </div>
+            <div class="small muted" style="margin-top:6px;">Passwords are sent straight to Firebase Auth and are <strong>never</strong> stored in Firestore.</div>
+          </form>
+
+          <div class="small fw-600 muted" style="margin-bottom:6px;">Or map an existing Firebase Auth email manually:</div>
           <form id="formAddUserRole" class="form-grid" style="grid-template-columns: 1.4fr 0.8fr 1.2fr auto; align-items:end; margin-bottom:14px;">
             <div class="form-field"><label>Email (Firebase Auth user)</label><input type="email" id="urEmail" placeholder="rep@company.com" required /></div>
             <div class="form-field"><label>Role</label>
@@ -4070,7 +4422,7 @@ import {
               </select>
             </div>
             <div class="form-field" id="urActorWrap" style="display:none;"><label>Assigned Person</label><select id="urActor"></select></div>
-            <button class="btn btn-primary btn-sm" type="submit" style="height:38px;">Save Role</button>
+            <button class="btn btn-secondary btn-sm" type="submit" style="height:38px;">Save Role</button>
           </form>
           <div style="max-height:220px; overflow-y:auto;">
             ${Object.entries(state.userRoles || {}).length ? Object.entries(state.userRoles).map(([email, info]) => {
@@ -4081,7 +4433,7 @@ import {
                 <div><strong>${escHtml(email)}</strong> <span class="badge badge-teal">${escHtml(info.role)}</span> <span class="small muted">${escHtml(who)}</span></div>
                 <button class="btn btn-ghost btn-sm" data-del-role="${escHtml(email)}" style="color:var(--rose)">Remove</button>
               </div>`;
-            }).join("") : `<div class="small muted">No email role mappings yet. Create users in Firebase Console → Authentication, then map their emails here.</div>`}
+            }).join("") : `<div class="small muted">No email role mappings yet. Use the 1-Click or Bulk Create button above to set up your team in minutes.</div>`}
           </div>
         </div>
       </div>
@@ -4701,6 +5053,256 @@ import {
       }
     };
     urRole.onchange = syncUrActor;
+
+    // ---- 1-Click Firebase Login Creator (uses secondary Auth app so Admin stays signed in) ----
+    const clRole = document.getElementById("clRole");
+    const clActorWrap = document.getElementById("clActorWrap");
+    const clActor = document.getElementById("clActor");
+    const clEmail = document.getElementById("clEmail");
+    const clPass = document.getElementById("clPass");
+    const btnGenPass = document.getElementById("btnGenPass");
+
+    const syncClActorAndEmail = () => {
+      if (clRole.value === "admin") {
+        clActorWrap.style.display = "none";
+        clEmail.value = suggestLoginEmail("admin", null);
+      } else if (clRole.value === "manager") {
+        clActorWrap.style.display = "flex";
+        clActor.innerHTML = state.managers.map(m => `<option value="${m.id}">${escHtml(m.name)}${m.empId ? ` (${escHtml(m.empId)})` : ""}</option>`).join("");
+        clEmail.value = suggestLoginEmail("manager", getManager(clActor.value));
+      } else {
+        clActorWrap.style.display = "flex";
+        clActor.innerHTML = state.reps.map(r => `<option value="${r.id}">${escHtml(r.code)} — ${escHtml(r.name)}</option>`).join("");
+        clEmail.value = suggestLoginEmail("rep", getRep(clActor.value));
+      }
+    };
+    if (clRole && clPass) {
+      clPass.value = generateStrongPassword();
+      syncClActorAndEmail();
+      clRole.onchange = syncClActorAndEmail;
+      clActor.onchange = () => {
+        const person = clRole.value === "manager" ? getManager(clActor.value) : getRep(clActor.value);
+        clEmail.value = suggestLoginEmail(clRole.value, person);
+      };
+      btnGenPass.onclick = () => { clPass.value = generateStrongPassword(); };
+    }
+
+    const formCreateLogin = document.getElementById("formCreateLogin");
+    if (formCreateLogin) {
+      formCreateLogin.onsubmit = async e => {
+        e.preventDefault();
+        const role = clRole.value;
+        const actorId = role === "admin" ? null : clActor.value;
+        const email = clEmail.value.trim().toLowerCase();
+        const pass = clPass.value;
+        if (!email || pass.length < 6) return toast("Enter a valid email and password (min 6 chars).", "error");
+        const submitBtn = formCreateLogin.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Creating…";
+        let statusMsg = "Created in Firebase Auth & role assigned";
+        try {
+          const secAuth = getSecondaryAuth();
+          await createUserWithEmailAndPassword(secAuth, email, pass);
+          await signOut(secAuth);
+        } catch (err) {
+          if (err?.code === "auth/email-already-in-use") {
+            statusMsg = "Login already existed in Firebase Auth — role mapping updated";
+          } else {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "+ Create Login";
+            return toast(`Failed: ${err?.message || err}`, "error");
+          }
+        }
+        state.userRoles[email] = { role, actorId };
+        await persistOrgConfig();
+        const who = role === "manager" ? (getManager(actorId)?.name || actorId)
+                  : role === "rep" ? (getRep(actorId)?.name || actorId)
+                  : "Admin (All Countries)";
+        submitBtn.disabled = false;
+        submitBtn.textContent = "+ Create Login";
+        render();
+        openModal(
+          "Login Ready — Save These Details",
+          `<div class="notice" style="margin-bottom:12px;"><strong>${escHtml(statusMsg)}</strong></div>
+          <div class="detail-meta-grid" style="grid-template-columns:1fr 1fr;">
+            <div><div class="dm-label">Person / Role</div><div class="dm-val">${escHtml(who)} (${escHtml(role)})</div></div>
+            <div><div class="dm-label">App URL</div><div class="dm-val small">${escHtml(getLiveAppUrl())}</div></div>
+            <div><div class="dm-label">Login Email</div><div class="dm-val" style="font-family:monospace;">${escHtml(email)}</div></div>
+            <div><div class="dm-label">One-Time Password</div><div class="dm-val" style="font-family:monospace;">${escHtml(statusMsg.includes("already existed") ? "(unchanged existing password)" : pass)}</div></div>
+          </div>
+          <p class="small muted">Share privately with the user. Passwords are <strong>not</strong> stored in Firestore.</p>`,
+          `<button type="button" class="btn btn-primary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Done</button>`
+        );
+      };
+    }
+
+    // ---- Bulk Create Logins Modal (with private one-time CSV download) ----
+    const btnOpenBulkLogins = document.getElementById("btnOpenBulkLogins");
+    if (btnOpenBulkLogins) {
+      btnOpenBulkLogins.onclick = () => {
+        const mappedActorKeys = new Set(
+          Object.values(state.userRoles || {}).map(v => `${v.role}:${v.actorId || ""}`)
+        );
+        const buildCandidates = (scope, countryId, domain) => {
+          const usedEmails = new Set(Object.keys(state.userRoles || {}).map(e => e.toLowerCase()));
+          const makeUniqueEmail = (role, person) => {
+            let em = suggestLoginEmail(role, person, domain);
+            let n = 2;
+            while (usedEmails.has(em)) {
+              const [loc, dom] = em.split("@");
+              em = `${loc.replace(/\d+$/, "")}${n++}@${dom}`;
+            }
+            usedEmails.add(em);
+            return em;
+          };
+          const list = [];
+          if (scope !== "reps_only") {
+            state.managers.forEach(m => {
+              if (countryId !== "all" && m.countryId !== countryId) return;
+              if (mappedActorKeys.has(`manager:${m.id}`)) return;
+              list.push({
+                role: "manager",
+                actorId: m.id,
+                country: getCountry(m.countryId)?.name || "",
+                team: getTeam(m.teamId)?.name || "",
+                code: m.empId || m.id,
+                name: m.name,
+                email: makeUniqueEmail("manager", m),
+                password: generateStrongPassword()
+              });
+            });
+          }
+          if (scope !== "managers_only") {
+            state.reps.forEach(r => {
+              if (countryId !== "all" && r.countryId !== countryId) return;
+              if ((r.status || "Active") !== "Active") return;
+              if (mappedActorKeys.has(`rep:${r.id}`)) return;
+              list.push({
+                role: "rep",
+                actorId: r.id,
+                country: getCountry(r.countryId)?.name || "",
+                team: getTeam(r.teamId)?.name || "",
+                code: r.code || r.id,
+                name: r.name,
+                email: makeUniqueEmail("rep", r),
+                password: generateStrongPassword()
+              });
+            });
+          }
+          return list;
+        };
+
+        openModal(
+          "Bulk Create Firebase Logins & Download Private CSV",
+          `<div class="notice warn" style="margin-bottom:12px;">
+            <div>Generates unique logins &amp; strong passwords for unmapped active users, creates them in Firebase Auth without signing you out, assigns their roles, and downloads a <strong>one-time private CSV</strong>. Passwords are <strong>never</strong> saved in Firestore.</div>
+          </div>
+          <div class="form-grid" style="grid-template-columns: 1fr 1fr 1fr; margin-bottom:12px;">
+            <div class="form-field"><label>Scope</label>
+              <select id="blScope">
+                <option value="both">Active Unmapped Reps &amp; Managers</option>
+                <option value="managers_only">Unmapped Managers Only</option>
+                <option value="reps_only">Active Unmapped Reps Only</option>
+              </select>
+            </div>
+            <div class="form-field"><label>Country Filter</label>
+              <select id="blCountry">
+                <option value="all">All Countries (${state.countries.length})</option>
+                ${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-field"><label>Login Email Domain</label>
+              <input type="text" id="blDomain" value="mllexp.com" placeholder="company.com" />
+            </div>
+          </div>
+          <div class="flex-between mb-16">
+            <span class="small muted" id="blSummary"></span>
+            <span class="small fw-600" id="blProgress" style="color:var(--primary);"></span>
+          </div>
+          <div class="table-wrap card" style="max-height:260px; overflow-y:auto;">
+            <table>
+              <thead><tr><th>Role</th><th>Code</th><th>Name</th><th>Team</th><th>Login Email</th><th>Generated Password</th></tr></thead>
+              <tbody id="blTbody"></tbody>
+            </table>
+          </div>`,
+          `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Cancel</button>
+           <button type="button" class="btn btn-primary" id="btnRunBulkCreate">Create All Logins &amp; Download CSV</button>`,
+          true
+        );
+
+        const blScope = document.getElementById("blScope");
+        const blCountry = document.getElementById("blCountry");
+        const blDomain = document.getElementById("blDomain");
+        const blSummary = document.getElementById("blSummary");
+        const blProgress = document.getElementById("blProgress");
+        const blTbody = document.getElementById("blTbody");
+        const btnRun = document.getElementById("btnRunBulkCreate");
+
+        let candidates = [];
+        const refreshPreview = () => {
+          candidates = buildCandidates(blScope.value, blCountry.value, blDomain.value);
+          blSummary.innerHTML = candidates.length
+            ? `Ready to create <strong>${candidates.length}</strong> unmapped login(s).`
+            : `All active users in this scope already have role mappings!`;
+          btnRun.disabled = candidates.length === 0;
+          btnRun.textContent = candidates.length ? `Create ${candidates.length} Logins & Download CSV` : "Nothing to Create";
+          blTbody.innerHTML = candidates.length
+            ? candidates.map(c => `<tr>
+                <td><span class="badge ${c.role === "manager" ? "badge-blue" : "badge-teal"}">${escHtml(c.role)}</span></td>
+                <td><span class="badge badge-slate num">${escHtml(c.code)}</span></td>
+                <td><strong>${escHtml(c.name)}</strong></td>
+                <td class="small muted">${escHtml(c.team)}</td>
+                <td class="small" style="font-family:monospace;">${escHtml(c.email)}</td>
+                <td class="small" style="font-family:monospace;">${escHtml(c.password)}</td>
+              </tr>`).join("")
+            : `<tr><td colspan="6" class="empty-state">No unmapped active users match this scope.</td></tr>`;
+        };
+        refreshPreview();
+        blScope.onchange = refreshPreview;
+        blCountry.onchange = refreshPreview;
+        blDomain.oninput = refreshPreview;
+
+        btnRun.onclick = async () => {
+          if (!candidates.length) return;
+          btnRun.disabled = true;
+          const secAuth = getSecondaryAuth();
+          const csvLines = [["Role", "Country", "Team", "Code", "Name", "LoginEmail", "Password", "Result"].map(csvCell).join(",")];
+          let created = 0, existed = 0, failed = 0;
+
+          for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            blProgress.textContent = `Processing ${i + 1} / ${candidates.length}…`;
+            let result = "Created";
+            try {
+              await createUserWithEmailAndPassword(secAuth, c.email, c.password);
+              await signOut(secAuth);
+              state.userRoles[c.email] = { role: c.role, actorId: c.actorId };
+              created++;
+            } catch (err) {
+              if (err?.code === "auth/email-already-in-use") {
+                state.userRoles[c.email] = { role: c.role, actorId: c.actorId };
+                result = "Already existed — role mapped";
+                existed++;
+              } else {
+                result = `Error: ${err?.code || err?.message || err}`;
+                failed++;
+              }
+            }
+            csvLines.push([
+              c.role, c.country, c.team, c.code, c.name,
+              c.email, result === "Created" ? c.password : "(unchanged)", result
+            ].map(csvCell).join(","));
+          }
+
+          await persistOrgConfig();
+          const fname = `pharmacrm_logins_${new Date().toISOString().slice(0, 10)}.csv`;
+          downloadCsvFile(csvLines, fname);
+          closeModal();
+          toast(`Done! Created ${created}, mapped ${existed} existing${failed ? `, ${failed} failed` : ""}. Saved ${fname}`, failed ? "warn" : "ok");
+          render();
+        };
+      };
+    }
 
     document.getElementById("chkRequireAuth").onchange = async e => {
       if (e.target.checked && !authUser) {
