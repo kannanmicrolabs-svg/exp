@@ -590,6 +590,32 @@ import {
   let fbReadyForWrites = false;
   let unsubs = [];
 
+  const APP_SESSION_KEY = "pharmacrm_app_session_v1";
+  function loadAppSession() {
+    try {
+      const raw = localStorage.getItem(APP_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.loginId === "string" && parsed.loginId.trim()) {
+        return {
+          loginId: parsed.loginId.trim().toLowerCase(),
+          displayId: String(parsed.displayId || parsed.loginId),
+          pwdVersion: Number(parsed.pwdVersion) || 1
+        };
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function saveAppSession(sess) {
+    appSession = sess;
+    try { localStorage.setItem(APP_SESSION_KEY, JSON.stringify(sess)); } catch (e) { /* ignore */ }
+  }
+  function clearAppSession() {
+    appSession = null;
+    try { localStorage.removeItem(APP_SESSION_KEY); } catch (e) { /* ignore */ }
+  }
+  let appSession = loadAppSession();
+
   try {
     fbApp = initializeApp(firebaseConfig);
     db = getFirestore(fbApp);
@@ -608,20 +634,173 @@ import {
     return secondaryAuth;
   }
 
+  function randomHex(byteCount = 16) {
+    const bytes = new Uint8Array(byteCount);
+    if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < byteCount; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function bytesToHex(buf) {
+    return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function hexToBytes(hex) {
+    const clean = String(hex || "").trim();
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i * 2, 2), 16) || 0;
+    return out;
+  }
+
+  function sha256PureJs(input) {
+    const rightRotate = (val, amt) => (val >>> amt) | (val << (32 - amt));
+    const K = [
+      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    ];
+    let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+    const raw = typeof TextEncoder === "function"
+      ? Array.from(new TextEncoder().encode(String(input)))
+      : Array.from(unescape(encodeURIComponent(String(input))), ch => ch.charCodeAt(0));
+    const bitLen = raw.length * 8;
+    raw.push(0x80);
+    while ((raw.length % 64) !== 56) raw.push(0);
+    const hi = Math.floor(bitLen / 0x100000000), lo = bitLen >>> 0;
+    raw.push((hi>>>24)&255,(hi>>>16)&255,(hi>>>8)&255,hi&255,(lo>>>24)&255,(lo>>>16)&255,(lo>>>8)&255,lo&255);
+    const w = new Array(64);
+    for (let i = 0; i < raw.length; i += 64) {
+      for (let t = 0; t < 16; t++) {
+        const j = i + t * 4;
+        w[t] = ((raw[j]<<24)|(raw[j+1]<<16)|(raw[j+2]<<8)|raw[j+3]) >>> 0;
+      }
+      for (let t = 16; t < 64; t++) {
+        const s0 = rightRotate(w[t-15],7) ^ rightRotate(w[t-15],18) ^ (w[t-15]>>>3);
+        const s1 = rightRotate(w[t-2],17) ^ rightRotate(w[t-2],19) ^ (w[t-2]>>>10);
+        w[t] = (w[t-16] + s0 + w[t-7] + s1) >>> 0;
+      }
+      let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+      for (let t = 0; t < 64; t++) {
+        const S1 = rightRotate(e,6) ^ rightRotate(e,11) ^ rightRotate(e,25);
+        const ch = (e & f) ^ ((~e) & g);
+        const t1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
+        const S0 = rightRotate(a,2) ^ rightRotate(a,13) ^ rightRotate(a,22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+      }
+      h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
+      h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+    }
+    return [h0,h1,h2,h3,h4,h5,h6,h7].map(v => v.toString(16).padStart(8,"0")).join("");
+  }
+
+  async function hashPassword(password, salt) {
+    const pw = String(password || "");
+    const st = String(salt || "");
+    if (window.crypto && window.crypto.subtle && typeof TextEncoder === "function") {
+      const enc = new TextEncoder();
+      const keyMat = await window.crypto.subtle.importKey("raw", enc.encode(pw), { name: "PBKDF2" }, false, ["deriveBits"]);
+      const bits = await window.crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt: hexToBytes(st), iterations: 100000, hash: "SHA-256" },
+        keyMat,
+        256
+      );
+      return `pbkdf2$${bytesToHex(bits)}`;
+    }
+    let h = pw;
+    for (let i = 0; i < 2000; i++) h = sha256PureJs(`${st}:${h}`);
+    return `s256$${h}`;
+  }
+
+  function constantTimeEq(a, b) {
+    const sa = String(a || ""), sb = String(b || "");
+    if (sa.length !== sb.length) return false;
+    let diff = 0;
+    for (let i = 0; i < sa.length; i++) diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+    return diff === 0;
+  }
+
+  async function verifyPassword(password, salt, storedHash) {
+    const sh = String(storedHash || "");
+    if (!sh) return false;
+    if (sh.startsWith("pbkdf2$")) {
+      if (!window.crypto || !window.crypto.subtle) return false;
+      const computed = await hashPassword(password, salt);
+      return constantTimeEq(computed, sh);
+    }
+    if (sh.startsWith("s256$")) {
+      let h = String(password || "");
+      const st = String(salt || "");
+      for (let i = 0; i < 2000; i++) h = sha256PureJs(`${st}:${h}`);
+      return constantTimeEq(`s256$${h}`, sh);
+    }
+    return false;
+  }
+
   function generateStrongPassword() {
     const up = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     const lo = "abcdefghijkmnopqrstuvwxyz";
     const num = "23456789";
-    const sym = "@#$%&*";
     const pick = s => s[Math.floor(Math.random() * s.length)];
-    const all = up + lo + num + sym;
-    let chars = [pick(up), pick(lo), pick(num), pick(sym)];
-    while (chars.length < 10) chars.push(pick(all));
+    const all = up + lo + num;
+    let chars = [pick(up), pick(lo), pick(num)];
+    while (chars.length < 8) chars.push(pick(all));
     for (let i = chars.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [chars[i], chars[j]] = [chars[j], chars[i]];
     }
     return chars.join("");
+  }
+
+  function suggestLoginId(role, person) {
+    if (role === "admin") return "admin";
+    const raw = role === "manager" ? (person?.empId || person?.name || "MGR") : (person?.code || person?.name || "REP");
+    return String(raw).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase().replace(/[^A-Z0-9._-]+/g, "").slice(0, 24) || (role === "manager" ? "MGR" : "REP");
+  }
+
+  function buildShareCredentialText({ name, role, loginId, password }) {
+    const roleLabel = role === "admin" ? "Admin" : role === "manager" ? "Manager" : "Medical Rep";
+    return [
+      `PharmaCRM Expense Tracker — Login Details`,
+      `Name: ${name || loginId} (${roleLabel})`,
+      `App Link: ${getLiveAppUrl()}`,
+      `Login ID: ${loginId}`,
+      `Password: ${password}`,
+      `Note: Only Admin can reset your password.`
+    ].join("\n");
+  }
+
+  function copyTextToClipboard(text) {
+    const doFallback = () => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        toast("Copied!");
+      } catch (e) {
+        toast("Could not copy automatically — please select and copy.", "warn");
+      }
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(() => toast("Copied!")).catch(doFallback);
+    } else {
+      doFallback();
+    }
   }
 
   function suggestLoginEmail(role, person, domain = "mllexp.com") {
@@ -1018,6 +1197,7 @@ import {
       countries, teams, managers, reps,
       activityTypes: [...DEFAULT_ACTIVITIES],
       userRoles: {},
+      appLogins: {},
       requireAuth: false,
       emailjs: { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true },
       allocations, distributions, repReports, activities
@@ -1028,6 +1208,7 @@ import {
   let state = loadState();
   function normalizeState(s) {
     if (!s.userRoles || typeof s.userRoles !== "object") s.userRoles = {};
+    if (!s.appLogins || typeof s.appLogins !== "object") s.appLogins = {};
     if (typeof s.requireAuth !== "boolean") s.requireAuth = false;
     if (!s.emailjs || typeof s.emailjs !== "object") {
       s.emailjs = { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true };
@@ -1102,7 +1283,7 @@ import {
         <div class="small muted" style="line-height:1.6;">
           <div><strong>Firestore Collections:</strong> <code>config/org</code>, <code>allocations</code>, <code>distributions</code>, <code>repReports</code>, <code>activities</code></div>
           <div><strong>Storage Bucket:</strong> <code>${escHtml(firebaseConfig.storageBucket)}</code> (auto-falls back to compressed JPEG in Firestore if Storage bucket is not enabled)</div>
-          <div><strong>Signed-in User:</strong> ${authUser ? escHtml(authUser.email) : "None (demo role switcher active)"}</div>
+          <div><strong>Signed-in User:</strong> ${(() => { const s = getActiveSession(); return s ? `${escHtml(s.id)} (${escHtml(s.role || "unmapped")})` : "None (demo role switcher active)"; })()}</div>
         </div>
       `;
     } else {
@@ -1158,6 +1339,7 @@ import {
       reps: s.reps,
       activityTypes: s.activityTypes,
       userRoles: s.userRoles || {},
+      appLogins: s.appLogins || {},
       requireAuth: Boolean(s.requireAuth),
       emailjs: s.emailjs || { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true }
     };
@@ -1202,6 +1384,7 @@ import {
       if (Array.isArray(d.reps)) state.reps = d.reps;
       if (Array.isArray(d.activityTypes)) state.activityTypes = d.activityTypes;
       if (d.userRoles && typeof d.userRoles === "object") state.userRoles = d.userRoles;
+      if (d.appLogins && typeof d.appLogins === "object") state.appLogins = d.appLogins;
       if (typeof d.requireAuth === "boolean") state.requireAuth = d.requireAuth;
       if (d.emailjs && typeof d.emailjs === "object") {
         state.emailjs = {
@@ -1289,6 +1472,7 @@ import {
     localStorage.removeItem(STORAGE_KEY);
     const fresh = buildSeedState();
     fresh.userRoles = state.userRoles || {};
+    fresh.appLogins = state.appLogins || {};
     fresh.requireAuth = state.requireAuth || false;
     fresh.emailjs = state.emailjs || { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true };
     state = fresh;
@@ -1314,83 +1498,174 @@ import {
     render();
   }
 
-  // ==================== AUTH ROLE BINDING ====================
+  // ==================== AUTH ROLE BINDING & IN-APP LOGINS ====================
   function getMappedRoleForUser(user) {
     if (!user || !user.email) return null;
     const key = user.email.trim().toLowerCase();
     return state.userRoles?.[key] || null;
   }
 
+  function hasActiveAdminAppLogin() {
+    return Object.values(state.appLogins || {}).some(v => v && v.role === "admin" && v.active !== false);
+  }
+
+  function countActiveAdmins() {
+    return Object.values(state.appLogins || {}).filter(v => v && v.role === "admin" && v.active !== false).length;
+  }
+
+  function getActiveSession() {
+    if (appSession && appSession.loginId) {
+      const entry = state.appLogins?.[appSession.loginId];
+      if (entry && entry.active !== false && (Number(entry.pwdVersion) || 1) === (Number(appSession.pwdVersion) || 1)) {
+        return {
+          kind: "app",
+          id: entry.loginId || appSession.displayId || appSession.loginId,
+          key: appSession.loginId,
+          role: entry.role,
+          actorId: entry.role === "admin" ? null : (entry.actorId || null)
+        };
+      }
+    }
+    if (authUser) {
+      const mapping = getMappedRoleForUser(authUser);
+      if (mapping) {
+        return {
+          kind: "firebase",
+          id: authUser.email,
+          key: authUser.email.toLowerCase(),
+          role: mapping.role,
+          actorId: mapping.role === "admin" ? null : (mapping.actorId || null)
+        };
+      }
+      if (Object.keys(state.userRoles || {}).length === 0 && Object.keys(state.appLogins || {}).length === 0) {
+        return { kind: "firebase", id: authUser.email, key: authUser.email.toLowerCase(), role: "admin", actorId: null };
+      }
+      return { kind: "firebase", id: authUser.email, key: authUser.email.toLowerCase(), role: null, actorId: null, unmapped: true };
+    }
+    return null;
+  }
+
+  function validateAppSession() {
+    if (!appSession || !appSession.loginId) return;
+    const loginsCount = Object.keys(state.appLogins || {}).length;
+    if (cloudStatus !== "live" && loginsCount === 0) return;
+    const entry = state.appLogins?.[appSession.loginId];
+    if (!entry || entry.active === false || (Number(entry.pwdVersion) || 1) !== (Number(appSession.pwdVersion) || 1)) {
+      clearAppSession();
+      toast("Session ended (account disabled or password changed). Please sign in again.", "warn");
+    }
+  }
+
+  async function performSignIn(rawId, pass) {
+    const cleanId = String(rawId || "").trim();
+    const key = cleanId.toLowerCase();
+    if (!cleanId || !pass) throw new Error("Please enter both Login ID and Password.");
+    const entry = state.appLogins?.[key];
+    if (entry) {
+      if (entry.active === false) throw new Error("This account is disabled. Contact Admin.");
+      const ok = await verifyPassword(pass, entry.salt, entry.hash);
+      if (!ok) throw new Error("Incorrect Login ID or Password.");
+      saveAppSession({
+        loginId: key,
+        displayId: entry.loginId || cleanId,
+        pwdVersion: Number(entry.pwdVersion) || 1
+      });
+      applyAuthRoleBinding();
+      render();
+      return entry.loginId || cleanId;
+    }
+    if (cleanId.includes("@") && auth) {
+      await signInWithEmailAndPassword(auth, cleanId, pass);
+      return cleanId;
+    }
+    throw new Error("Incorrect Login ID or Password.");
+  }
+
+  async function performSignOut() {
+    clearAppSession();
+    if (auth && authUser) {
+      try { await signOut(auth); } catch (e) { /* ignore */ }
+    }
+    if (!state.requireAuth) {
+      ui.role = "admin";
+      ui.actorId = null;
+    }
+    toast("Signed out.");
+    render();
+  }
+
   function applyAuthRoleBinding() {
-    if (!authUser) return;
-    const mapping = getMappedRoleForUser(authUser);
-    if (mapping) {
-      ui.role = mapping.role;
-      ui.actorId = mapping.role === "admin" ? null : (mapping.actorId || null);
+    validateAppSession();
+    const sess = getActiveSession();
+    if (!sess) return;
+    if (sess.role) {
+      ui.role = sess.role;
+      ui.actorId = sess.role === "admin" ? null : (sess.actorId || null);
       if (ui.role === "manager") {
         if (ui.chartLevel === "country") ui.chartLevel = "rep";
         if (ui.view === "settings") ui.view = "reports";
       } else if (ui.role === "rep") {
         if (!["submit", "funds", "approvals", "dashboard"].includes(ui.view)) ui.view = "submit";
       }
-    } else if (Object.keys(state.userRoles || {}).length === 0) {
-      // First signed-in owner defaults to admin until roles are configured
-      ui.role = "admin";
-      ui.actorId = null;
     }
   }
 
   function isAccessBlockedByAuth() {
     if (!state.requireAuth) return false;
-    if (!authUser) return "signin";
-    const mapping = getMappedRoleForUser(authUser);
-    if (!mapping && Object.keys(state.userRoles || {}).length > 0) return "unmapped";
+    const sess = getActiveSession();
+    if (!sess) return "signin";
+    if (sess.unmapped) return "unmapped";
     return false;
+  }
+
+  function bindPasswordToggle(btnId, inputId) {
+    const btn = document.getElementById(btnId);
+    const inp = document.getElementById(inputId);
+    if (!btn || !inp) return;
+    btn.onclick = () => {
+      const showing = inp.type === "text";
+      inp.type = showing ? "password" : "text";
+      btn.textContent = showing ? "Show" : "Hide";
+    };
   }
 
   function openSignInModal() {
     openModal(
-      "Sign In — Firebase Auth",
+      "Sign In — PharmaCRM",
       `<form id="formFbSignIn">
         <div class="notice" style="margin-bottom:12px;">
-          Sign in with your assigned company email and password (managed in Firebase Console → Authentication).
+          Sign in with your assigned <strong>Login ID</strong> and <strong>Password</strong> (or legacy Firebase Email).
         </div>
         <div class="form-field" style="margin-bottom:12px;">
-          <label>Email Address <span class="req">*</span></label>
-          <input type="email" id="authEmailInput" required placeholder="name@company.com" autocomplete="username" />
+          <label>Login ID (or Email) <span class="req">*</span></label>
+          <input type="text" id="authEmailInput" required placeholder="e.g. MCACAMR7 or admin" autocomplete="username" />
         </div>
         <div class="form-field">
           <label>Password <span class="req">*</span></label>
-          <input type="password" id="authPassInput" required placeholder="Enter password" autocomplete="current-password" />
+          <div class="flex-center" style="gap:6px;">
+            <input type="password" id="authPassInput" required placeholder="Enter password" autocomplete="current-password" style="flex:1;" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btnToggleModalPass">Show</button>
+          </div>
         </div>
         <div id="authErrMsg" class="small" style="color:var(--rose); margin-top:10px; display:none;"></div>
       </form>`,
       `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
        <button type="button" class="btn btn-primary" id="btnDoSignIn">Sign In</button>`
     );
+    bindPasswordToggle("btnToggleModalPass", "authPassInput");
 
     const doLogin = async () => {
-      const email = document.getElementById("authEmailInput").value.trim();
+      const loginId = document.getElementById("authEmailInput").value.trim();
       const pass = document.getElementById("authPassInput").value;
       const errEl = document.getElementById("authErrMsg");
       const btn = document.getElementById("btnDoSignIn");
       errEl.style.display = "none";
-      if (!email || !pass) {
-        errEl.textContent = "Please enter both email and password.";
-        errEl.style.display = "block";
-        return;
-      }
-      if (!auth) {
-        errEl.textContent = "Firebase Auth could not initialize.";
-        errEl.style.display = "block";
-        return;
-      }
       btn.disabled = true;
       btn.textContent = "Signing in…";
       try {
-        await signInWithEmailAndPassword(auth, email, pass);
+        const who = await performSignIn(loginId, pass);
         closeModal();
-        toast(`Signed in as ${email}`);
+        toast(`Signed in as ${who}`);
       } catch (err) {
         errEl.textContent = err?.message || "Sign-in failed.";
         errEl.style.display = "block";
@@ -1651,8 +1926,8 @@ import {
     const roleSwitcher = document.getElementById("roleSwitcher");
     const sel = document.getElementById("actorSelect");
     const authArea = document.getElementById("authArea");
-    const userMapping = getMappedRoleForUser(authUser);
-    const roleLocked = Boolean(authUser && (userMapping || state.requireAuth));
+    const activeSess = getActiveSession();
+    const roleLocked = Boolean(activeSess && (activeSess.role || state.requireAuth));
 
     if (roleLocked) {
       if (ui.role === "manager" && ui.view === "settings") ui.view = "reports";
@@ -1672,11 +1947,9 @@ import {
     });
 
     if (authArea) {
-      if (authUser) {
-        authArea.innerHTML = `<span class="auth-chip" title="${escHtml(authUser.email)}">${escHtml(authUser.email)}</span><button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignOut">Sign Out</button>`;
-        document.getElementById("btnAuthSignOut").onclick = async () => {
-          try { await signOut(auth); toast("Signed out."); } catch (e) { toast(e?.message || "Sign out failed.", "error"); }
-        };
+      if (activeSess) {
+        authArea.innerHTML = `<span class="auth-chip" title="${escHtml(activeSess.id)}">${escHtml(activeSess.id)} · ${escHtml(activeSess.role || "user")}</span><button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignOut">Sign Out</button>`;
+        document.getElementById("btnAuthSignOut").onclick = performSignOut;
       } else {
         authArea.innerHTML = `<button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignIn">Sign In</button>`;
         document.getElementById("btnAuthSignIn").onclick = openSignInModal;
@@ -3514,7 +3787,7 @@ import {
         const a = state.activities.find(x => x.id === b.dataset.approve);
         if (!a) return;
         a.status = "approved";
-        a.reviewedBy = authUser?.email || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin / " + (getManager(a.managerId)?.name || "Manager"));
+        a.reviewedBy = getActiveSession()?.id || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin / " + (getManager(a.managerId)?.name || "Manager"));
         a.reviewedAt = new Date().toISOString().slice(0, 10);
         await persistActivity(a);
         toast(`${a.id} approved! Deduction finalized.`);
@@ -3540,7 +3813,7 @@ import {
           if (!reason) return toast("Please enter a rejection reason.", "error");
           a.status = "rejected";
           a.rejectReason = reason;
-          a.reviewedBy = authUser?.email || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin");
+          a.reviewedBy = getActiveSession()?.id || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin");
           a.reviewedAt = new Date().toISOString().slice(0, 10);
           await persistActivity(a);
           closeModal();
@@ -4373,24 +4646,41 @@ import {
 
       <div class="card mb-16">
         <div class="card-header">
-          <div><h2 class="card-title">User Accounts &amp; Role Access (Firebase Auth)</h2><div class="card-sub">Create individual Login IDs + unique passwords without leaving the app (never signs you out)</div></div>
+          <div><h2 class="card-title">User Login IDs &amp; Passwords (Managed Inside App)</h2><div class="card-sub">Create, reset passwords, disable, or delete logins right here — no Firebase Console needed</div></div>
           <div class="flex-center" style="flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" id="btnOpenBulkLogins">Bulk Create Logins (Unmapped Reps &amp; Managers)</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnOpenBulkLogins">Bulk Create IDs &amp; Passwords</button>
             <span class="badge ${state.requireAuth ? "badge-approved" : "badge-slate"}">${state.requireAuth ? "Sign-In Required" : "Demo Switcher Open"}</span>
           </div>
         </div>
         <div class="card-body">
+          ${!hasActiveAdminAppLogin() ? `
+            <form id="formSetupAdmin" style="padding:14px; border:2px solid #0f766e; background:#ccfbf1; border-radius:10px; margin-bottom:14px;">
+              <div class="fw-700" style="color:#115e59; margin-bottom:4px;">Step 1: Set Your Admin Login ID &amp; Password</div>
+              <div class="small" style="color:#134e4a; margin-bottom:10px;">Create your Admin account first so you stay locked in full control when Sign-In is turned on.</div>
+              <div class="form-grid" style="grid-template-columns: 1fr 1.2fr auto; align-items:end; gap:10px;">
+                <div class="form-field"><label>Admin Login ID <span class="req">*</span></label><input type="text" id="admLoginId" value="admin" required autocomplete="off" style="font-family:monospace;" /></div>
+                <div class="form-field"><label>Admin Password <span class="req">*</span></label>
+                  <div class="flex-center" style="gap:4px;">
+                    <input type="text" id="admLoginPass" minlength="6" required style="flex:1; min-width:110px; font-family:monospace;" />
+                    <button type="button" class="btn btn-secondary btn-sm" id="btnGenAdmPass">New</button>
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-sm" type="submit" style="height:38px;">Create Admin Login &amp; Sign In</button>
+              </div>
+            </form>
+          ` : ""}
+
           <label class="toggle-row">
             <div>
               <strong>Require Sign-In for all users</strong>
-              <div class="small muted">When ON, visitors must sign in with Firebase Auth and are locked to their assigned role (Managers see only their reps; Reps see only themselves).</div>
+              <div class="small muted">When ON, everyone must sign in with their Login ID &amp; Password (Managers see only their own team; Reps see only themselves). Only Admin can reset passwords.</div>
             </div>
             <input type="checkbox" id="chkRequireAuth" ${state.requireAuth ? "checked" : ""} />
           </label>
 
           <form id="formCreateLogin" style="padding:12px; border:1px solid #99f6e4; background:#f0fdfa; border-radius:10px; margin-bottom:14px;">
-            <div class="small fw-700" style="color:var(--primary-text); margin-bottom:8px;">1-Click Create Firebase Login &amp; Assign Role</div>
-            <div class="form-grid" style="grid-template-columns: 0.9fr 1.2fr 1.3fr 1.1fr auto; align-items:end; gap:10px;">
+            <div class="small fw-700" style="color:var(--primary-text); margin-bottom:8px;">1-Click Create Single Login ID &amp; Password</div>
+            <div class="form-grid" style="grid-template-columns: 0.7fr 1.3fr; align-items:end; gap:10px; margin-bottom:10px;">
               <div class="form-field"><label>Role</label>
                 <select id="clRole">
                   <option value="rep">Medical Rep</option>
@@ -4399,42 +4689,67 @@ import {
                 </select>
               </div>
               <div class="form-field" id="clActorWrap"><label>Person</label><select id="clActor"></select></div>
-              <div class="form-field"><label>Login Email <span class="req">*</span></label><input type="email" id="clEmail" placeholder="mcacamr7@mllexp.com" required /></div>
+            </div>
+            <div class="form-grid" style="grid-template-columns: 1fr 1.2fr auto; align-items:end; gap:10px;">
+              <div class="form-field"><label>Login ID <span class="req">*</span></label><input type="text" id="clLoginId" placeholder="MCACAMR7" required autocomplete="off" style="font-family:monospace;" /></div>
               <div class="form-field"><label>Password <span class="req">*</span></label>
                 <div class="flex-center" style="gap:4px;">
                   <input type="text" id="clPass" minlength="6" required style="flex:1; min-width:100px; font-family:monospace;" />
                   <button type="button" class="btn btn-secondary btn-sm" id="btnGenPass" title="Generate new unique password">New</button>
                 </div>
               </div>
-              <button class="btn btn-primary btn-sm" type="submit" style="height:38px;">+ Create Login</button>
+              <button class="btn btn-primary btn-sm" type="submit" style="height:38px;">+ Create ID &amp; Password</button>
             </div>
-            <div class="small muted" style="margin-top:6px;">Passwords are sent straight to Firebase Auth and are <strong>never</strong> stored in Firestore.</div>
+            <div class="small muted" style="margin-top:6px;">Passwords are stored as salted <strong>PBKDF2 hashes</strong> (never plaintext). Only you (Admin) can reset or disable logins.</div>
           </form>
 
-          <div class="small fw-600 muted" style="margin-bottom:6px;">Or map an existing Firebase Auth email manually:</div>
-          <form id="formAddUserRole" class="form-grid" style="grid-template-columns: 1.4fr 0.8fr 1.2fr auto; align-items:end; margin-bottom:14px;">
-            <div class="form-field"><label>Email (Firebase Auth user)</label><input type="email" id="urEmail" placeholder="rep@company.com" required /></div>
-            <div class="form-field"><label>Role</label>
-              <select id="urRole">
+          <div class="flex-between" style="flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <div class="small fw-700">Manage Existing Logins (<span id="loginTotalCount">${Object.keys(state.appLogins || {}).length}</span>)</div>
+            <div class="flex-center" style="gap:6px; flex-wrap:wrap;">
+              <input type="text" id="loginSearch" placeholder="Search ID, name, or team…" style="padding:6px 10px; font-size:12px; width:190px;" />
+              <select id="loginRoleFilter" style="padding:6px 8px; font-size:12px;">
+                <option value="all">All Roles</option>
                 <option value="admin">Admin</option>
                 <option value="manager">Manager</option>
                 <option value="rep">Medical Rep</option>
               </select>
             </div>
-            <div class="form-field" id="urActorWrap" style="display:none;"><label>Assigned Person</label><select id="urActor"></select></div>
-            <button class="btn btn-secondary btn-sm" type="submit" style="height:38px;">Save Role</button>
-          </form>
-          <div style="max-height:220px; overflow-y:auto;">
-            ${Object.entries(state.userRoles || {}).length ? Object.entries(state.userRoles).map(([email, info]) => {
-              const who = info.role === "manager" ? (getManager(info.actorId)?.name || info.actorId)
-                        : info.role === "rep" ? (getRep(info.actorId)?.name || info.actorId)
-                        : "All Countries";
-              return `<div class="activity-item">
-                <div><strong>${escHtml(email)}</strong> <span class="badge badge-teal">${escHtml(info.role)}</span> <span class="small muted">${escHtml(who)}</span></div>
-                <button class="btn btn-ghost btn-sm" data-del-role="${escHtml(email)}" style="color:var(--rose)">Remove</button>
-              </div>`;
-            }).join("") : `<div class="small muted">No email role mappings yet. Use the 1-Click or Bulk Create button above to set up your team in minutes.</div>`}
           </div>
+          <div class="table-wrap card" style="max-height:300px; overflow-y:auto; margin-bottom:14px;">
+            <table>
+              <thead><tr><th>Login ID</th><th>Person</th><th>Role / Team</th><th>Status</th><th style="text-align:right;">Actions</th></tr></thead>
+              <tbody id="appLoginsTbody"></tbody>
+            </table>
+          </div>
+
+          <details style="border-top:1px solid var(--border); padding-top:10px;">
+            <summary class="small fw-600 muted" style="cursor:pointer;">Advanced: Legacy Firebase Auth Email Mappings (Optional)</summary>
+            <div style="margin-top:10px;">
+              <form id="formAddUserRole" class="form-grid" style="grid-template-columns: 1.4fr 0.8fr 1.2fr auto; align-items:end; margin-bottom:12px;">
+                <div class="form-field"><label>Email (Firebase Auth user)</label><input type="email" id="urEmail" placeholder="rep@company.com" required /></div>
+                <div class="form-field"><label>Role</label>
+                  <select id="urRole">
+                    <option value="admin">Admin</option>
+                    <option value="manager">Manager</option>
+                    <option value="rep">Medical Rep</option>
+                  </select>
+                </div>
+                <div class="form-field" id="urActorWrap" style="display:none;"><label>Assigned Person</label><select id="urActor"></select></div>
+                <button class="btn btn-secondary btn-sm" type="submit" style="height:38px;">Save Role</button>
+              </form>
+              <div style="max-height:160px; overflow-y:auto;">
+                ${Object.entries(state.userRoles || {}).length ? Object.entries(state.userRoles).map(([email, info]) => {
+                  const who = info.role === "manager" ? (getManager(info.actorId)?.name || info.actorId)
+                            : info.role === "rep" ? (getRep(info.actorId)?.name || info.actorId)
+                            : "All Countries";
+                  return `<div class="activity-item">
+                    <div><strong>${escHtml(email)}</strong> <span class="badge badge-teal">${escHtml(info.role)}</span> <span class="small muted">${escHtml(who)}</span></div>
+                    <button class="btn btn-ghost btn-sm" data-del-role="${escHtml(email)}" style="color:var(--rose)">Remove</button>
+                  </div>`;
+                }).join("") : `<div class="small muted">No legacy Firebase Auth email mappings configured.</div>`}
+              </div>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -5054,35 +5369,107 @@ import {
     };
     urRole.onchange = syncUrActor;
 
-    // ---- 1-Click Firebase Login Creator (uses secondary Auth app so Admin stays signed in) ----
+    // ---- Helper to show created/reset credentials with WhatsApp/SMS copy ----
+    const showCredentialModal = (title, noticeText, { name, role, loginId, password }) => {
+      const shareMsg = buildShareCredentialText({ name, role, loginId, password });
+      openModal(
+        title,
+        `<div class="notice" style="margin-bottom:12px;"><strong>${escHtml(noticeText)}</strong></div>
+        <div class="detail-meta-grid" style="grid-template-columns:1fr 1fr; margin-bottom:12px;">
+          <div><div class="dm-label">Person / Role</div><div class="dm-val">${escHtml(name)} (${escHtml(role)})</div></div>
+          <div><div class="dm-label">App URL</div><div class="dm-val small">${escHtml(getLiveAppUrl())}</div></div>
+          <div><div class="dm-label">Login ID</div><div class="dm-val" style="font-family:monospace;">${escHtml(loginId)}</div></div>
+          <div><div class="dm-label">One-Time Password</div><div class="dm-val" style="font-family:monospace;">${escHtml(password)}</div></div>
+        </div>
+        <div class="form-field">
+          <label>Ready-to-Send WhatsApp / SMS Message</label>
+          <textarea id="credShareText" rows="6" readonly style="font-family:monospace; font-size:12px;">${escHtml(shareMsg)}</textarea>
+        </div>
+        <p class="small muted" style="margin-top:8px;">Save or send this privately now. Only a salted PBKDF2 hash is stored in Firestore.</p>`,
+        `<button type="button" class="btn btn-secondary" id="btnCopyShareCreds">Copy WhatsApp / SMS Message</button>
+         <button type="button" class="btn btn-primary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Done</button>`
+      );
+      const btnCopy = document.getElementById("btnCopyShareCreds");
+      if (btnCopy) btnCopy.onclick = () => copyTextToClipboard(shareMsg);
+    };
+
+    // ---- Step 1: First-Time Admin Setup Form ----
+    const formSetupAdmin = document.getElementById("formSetupAdmin");
+    if (formSetupAdmin) {
+      const admId = document.getElementById("admLoginId");
+      const admPass = document.getElementById("admLoginPass");
+      const btnGenAdm = document.getElementById("btnGenAdmPass");
+      if (admPass) admPass.value = generateStrongPassword();
+      if (btnGenAdm) btnGenAdm.onclick = () => { admPass.value = generateStrongPassword(); };
+      formSetupAdmin.onsubmit = async e => {
+        e.preventDefault();
+        const displayId = admId.value.trim();
+        const key = displayId.toLowerCase();
+        const pass = admPass.value;
+        if (!displayId || pass.length < 6) return toast("Enter an Admin Login ID and password (min 6 chars).", "error");
+        const submitBtn = formSetupAdmin.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Creating…";
+        try {
+          const salt = randomHex(16);
+          const hash = await hashPassword(pass, salt);
+          if (!state.appLogins) state.appLogins = {};
+          state.appLogins[key] = {
+            loginId: displayId,
+            role: "admin",
+            actorId: null,
+            active: true,
+            salt,
+            hash,
+            pwdVersion: 1,
+            updatedAt: new Date().toISOString().slice(0, 10)
+          };
+          saveAppSession({ loginId: key, displayId, pwdVersion: 1 });
+          applyAuthRoleBinding();
+          await persistOrgConfig();
+          render();
+          showCredentialModal(
+            "Admin Login Created — Save These Details",
+            "You are now signed in as Admin!",
+            { name: "Admin (All Countries)", role: "admin", loginId: displayId, password: pass }
+          );
+        } catch (err) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Create Admin Login & Sign In";
+          toast(`Failed: ${err?.message || err}`, "error");
+        }
+      };
+    }
+
+    // ---- 1-Click In-App Login Creator ----
     const clRole = document.getElementById("clRole");
     const clActorWrap = document.getElementById("clActorWrap");
     const clActor = document.getElementById("clActor");
-    const clEmail = document.getElementById("clEmail");
+    const clLoginId = document.getElementById("clLoginId");
     const clPass = document.getElementById("clPass");
     const btnGenPass = document.getElementById("btnGenPass");
 
-    const syncClActorAndEmail = () => {
+    const syncClActorAndId = () => {
       if (clRole.value === "admin") {
         clActorWrap.style.display = "none";
-        clEmail.value = suggestLoginEmail("admin", null);
+        clLoginId.value = suggestLoginId("admin", null);
       } else if (clRole.value === "manager") {
         clActorWrap.style.display = "flex";
         clActor.innerHTML = state.managers.map(m => `<option value="${m.id}">${escHtml(m.name)}${m.empId ? ` (${escHtml(m.empId)})` : ""}</option>`).join("");
-        clEmail.value = suggestLoginEmail("manager", getManager(clActor.value));
+        clLoginId.value = suggestLoginId("manager", getManager(clActor.value));
       } else {
         clActorWrap.style.display = "flex";
         clActor.innerHTML = state.reps.map(r => `<option value="${r.id}">${escHtml(r.code)} — ${escHtml(r.name)}</option>`).join("");
-        clEmail.value = suggestLoginEmail("rep", getRep(clActor.value));
+        clLoginId.value = suggestLoginId("rep", getRep(clActor.value));
       }
     };
     if (clRole && clPass) {
       clPass.value = generateStrongPassword();
-      syncClActorAndEmail();
-      clRole.onchange = syncClActorAndEmail;
+      syncClActorAndId();
+      clRole.onchange = syncClActorAndId;
       clActor.onchange = () => {
         const person = clRole.value === "manager" ? getManager(clActor.value) : getRep(clActor.value);
-        clEmail.value = suggestLoginEmail(clRole.value, person);
+        clLoginId.value = suggestLoginId(clRole.value, person);
       };
       btnGenPass.onclick = () => { clPass.value = generateStrongPassword(); };
     }
@@ -5093,67 +5480,69 @@ import {
         e.preventDefault();
         const role = clRole.value;
         const actorId = role === "admin" ? null : clActor.value;
-        const email = clEmail.value.trim().toLowerCase();
+        const displayId = clLoginId.value.trim();
+        const key = displayId.toLowerCase();
         const pass = clPass.value;
-        if (!email || pass.length < 6) return toast("Enter a valid email and password (min 6 chars).", "error");
+        if (!displayId || pass.length < 6) return toast("Enter a Login ID and password (min 6 chars).", "error");
+        if (state.appLogins?.[key]) {
+          return toast(`Login ID "${displayId}" already exists. Use Reset Password below or pick another ID.`, "warn");
+        }
         const submitBtn = formCreateLogin.querySelector('button[type="submit"]');
         submitBtn.disabled = true;
         submitBtn.textContent = "Creating…";
-        let statusMsg = "Created in Firebase Auth & role assigned";
         try {
-          const secAuth = getSecondaryAuth();
-          await createUserWithEmailAndPassword(secAuth, email, pass);
-          await signOut(secAuth);
+          const salt = randomHex(16);
+          const hash = await hashPassword(pass, salt);
+          if (!state.appLogins) state.appLogins = {};
+          state.appLogins[key] = {
+            loginId: displayId,
+            role,
+            actorId,
+            active: true,
+            salt,
+            hash,
+            pwdVersion: 1,
+            updatedAt: new Date().toISOString().slice(0, 10)
+          };
+          await persistOrgConfig();
+          const who = role === "manager" ? (getManager(actorId)?.name || actorId)
+                    : role === "rep" ? (getRep(actorId)?.name || actorId)
+                    : "Admin (All Countries)";
+          render();
+          showCredentialModal(
+            "Login Created — Save These Details",
+            "Login ID & Password saved inside the app and synced to Firebase.",
+            { name: who, role, loginId: displayId, password: pass }
+          );
         } catch (err) {
-          if (err?.code === "auth/email-already-in-use") {
-            statusMsg = "Login already existed in Firebase Auth — role mapping updated";
-          } else {
-            submitBtn.disabled = false;
-            submitBtn.textContent = "+ Create Login";
-            return toast(`Failed: ${err?.message || err}`, "error");
-          }
+          submitBtn.disabled = false;
+          submitBtn.textContent = "+ Create ID & Password";
+          toast(`Failed: ${err?.message || err}`, "error");
         }
-        state.userRoles[email] = { role, actorId };
-        await persistOrgConfig();
-        const who = role === "manager" ? (getManager(actorId)?.name || actorId)
-                  : role === "rep" ? (getRep(actorId)?.name || actorId)
-                  : "Admin (All Countries)";
-        submitBtn.disabled = false;
-        submitBtn.textContent = "+ Create Login";
-        render();
-        openModal(
-          "Login Ready — Save These Details",
-          `<div class="notice" style="margin-bottom:12px;"><strong>${escHtml(statusMsg)}</strong></div>
-          <div class="detail-meta-grid" style="grid-template-columns:1fr 1fr;">
-            <div><div class="dm-label">Person / Role</div><div class="dm-val">${escHtml(who)} (${escHtml(role)})</div></div>
-            <div><div class="dm-label">App URL</div><div class="dm-val small">${escHtml(getLiveAppUrl())}</div></div>
-            <div><div class="dm-label">Login Email</div><div class="dm-val" style="font-family:monospace;">${escHtml(email)}</div></div>
-            <div><div class="dm-label">One-Time Password</div><div class="dm-val" style="font-family:monospace;">${escHtml(statusMsg.includes("already existed") ? "(unchanged existing password)" : pass)}</div></div>
-          </div>
-          <p class="small muted">Share privately with the user. Passwords are <strong>not</strong> stored in Firestore.</p>`,
-          `<button type="button" class="btn btn-primary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Done</button>`
-        );
       };
     }
 
-    // ---- Bulk Create Logins Modal (with private one-time CSV download) ----
+    // ---- Bulk Create In-App Logins Modal (with private one-time CSV download) ----
     const btnOpenBulkLogins = document.getElementById("btnOpenBulkLogins");
     if (btnOpenBulkLogins) {
       btnOpenBulkLogins.onclick = () => {
         const mappedActorKeys = new Set(
-          Object.values(state.userRoles || {}).map(v => `${v.role}:${v.actorId || ""}`)
+          Object.values(state.appLogins || {})
+            .filter(v => v && v.active !== false)
+            .map(v => `${v.role}:${v.actorId || ""}`)
         );
-        const buildCandidates = (scope, countryId, domain) => {
-          const usedEmails = new Set(Object.keys(state.userRoles || {}).map(e => e.toLowerCase()));
-          const makeUniqueEmail = (role, person) => {
-            let em = suggestLoginEmail(role, person, domain);
+        const buildCandidates = (scope, countryId) => {
+          const usedIds = new Set(Object.keys(state.appLogins || {}));
+          const makeUniqueId = (role, person) => {
+            const base = suggestLoginId(role, person);
+            let id = base;
             let n = 2;
-            while (usedEmails.has(em)) {
-              const [loc, dom] = em.split("@");
-              em = `${loc.replace(/\d+$/, "")}${n++}@${dom}`;
+            while (usedIds.has(id.toLowerCase())) {
+              id = `${base}${n}`;
+              n++;
             }
-            usedEmails.add(em);
-            return em;
+            usedIds.add(id.toLowerCase());
+            return id;
           };
           const list = [];
           if (scope !== "reps_only") {
@@ -5165,9 +5554,8 @@ import {
                 actorId: m.id,
                 country: getCountry(m.countryId)?.name || "",
                 team: getTeam(m.teamId)?.name || "",
-                code: m.empId || m.id,
                 name: m.name,
-                email: makeUniqueEmail("manager", m),
+                loginId: makeUniqueId("manager", m),
                 password: generateStrongPassword()
               });
             });
@@ -5182,9 +5570,8 @@ import {
                 actorId: r.id,
                 country: getCountry(r.countryId)?.name || "",
                 team: getTeam(r.teamId)?.name || "",
-                code: r.code || r.id,
                 name: r.name,
-                email: makeUniqueEmail("rep", r),
+                loginId: makeUniqueId("rep", r),
                 password: generateStrongPassword()
               });
             });
@@ -5193,11 +5580,11 @@ import {
         };
 
         openModal(
-          "Bulk Create Firebase Logins & Download Private CSV",
+          "Bulk Create Login IDs & Passwords (In-App)",
           `<div class="notice warn" style="margin-bottom:12px;">
-            <div>Generates unique logins &amp; strong passwords for unmapped active users, creates them in Firebase Auth without signing you out, assigns their roles, and downloads a <strong>one-time private CSV</strong>. Passwords are <strong>never</strong> saved in Firestore.</div>
+            <div>Generates unique Login IDs &amp; easy-to-type strong passwords for unmapped active users, saves <strong>salted PBKDF2 hashes</strong> straight to your app (never plaintext), and downloads a <strong>one-time private CSV</strong>.</div>
           </div>
-          <div class="form-grid" style="grid-template-columns: 1fr 1fr 1fr; margin-bottom:12px;">
+          <div class="form-grid" style="grid-template-columns: 1fr 1fr; margin-bottom:12px;">
             <div class="form-field"><label>Scope</label>
               <select id="blScope">
                 <option value="both">Active Unmapped Reps &amp; Managers</option>
@@ -5211,9 +5598,6 @@ import {
                 ${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join("")}
               </select>
             </div>
-            <div class="form-field"><label>Login Email Domain</label>
-              <input type="text" id="blDomain" value="mllexp.com" placeholder="company.com" />
-            </div>
           </div>
           <div class="flex-between mb-16">
             <span class="small muted" id="blSummary"></span>
@@ -5221,18 +5605,17 @@ import {
           </div>
           <div class="table-wrap card" style="max-height:260px; overflow-y:auto;">
             <table>
-              <thead><tr><th>Role</th><th>Code</th><th>Name</th><th>Team</th><th>Login Email</th><th>Generated Password</th></tr></thead>
+              <thead><tr><th>Role</th><th>Name</th><th>Team</th><th>Login ID</th><th>Generated Password</th></tr></thead>
               <tbody id="blTbody"></tbody>
             </table>
           </div>`,
           `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Cancel</button>
-           <button type="button" class="btn btn-primary" id="btnRunBulkCreate">Create All Logins &amp; Download CSV</button>`,
+           <button type="button" class="btn btn-primary" id="btnRunBulkCreate">Create Logins &amp; Download CSV</button>`,
           true
         );
 
         const blScope = document.getElementById("blScope");
         const blCountry = document.getElementById("blCountry");
-        const blDomain = document.getElementById("blDomain");
         const blSummary = document.getElementById("blSummary");
         const blProgress = document.getElementById("blProgress");
         const blTbody = document.getElementById("blTbody");
@@ -5240,74 +5623,226 @@ import {
 
         let candidates = [];
         const refreshPreview = () => {
-          candidates = buildCandidates(blScope.value, blCountry.value, blDomain.value);
+          candidates = buildCandidates(blScope.value, blCountry.value);
           blSummary.innerHTML = candidates.length
             ? `Ready to create <strong>${candidates.length}</strong> unmapped login(s).`
-            : `All active users in this scope already have role mappings!`;
+            : `All active users in this scope already have Login IDs!`;
           btnRun.disabled = candidates.length === 0;
           btnRun.textContent = candidates.length ? `Create ${candidates.length} Logins & Download CSV` : "Nothing to Create";
           blTbody.innerHTML = candidates.length
             ? candidates.map(c => `<tr>
                 <td><span class="badge ${c.role === "manager" ? "badge-blue" : "badge-teal"}">${escHtml(c.role)}</span></td>
-                <td><span class="badge badge-slate num">${escHtml(c.code)}</span></td>
                 <td><strong>${escHtml(c.name)}</strong></td>
                 <td class="small muted">${escHtml(c.team)}</td>
-                <td class="small" style="font-family:monospace;">${escHtml(c.email)}</td>
+                <td class="small" style="font-family:monospace; font-weight:700;">${escHtml(c.loginId)}</td>
                 <td class="small" style="font-family:monospace;">${escHtml(c.password)}</td>
               </tr>`).join("")
-            : `<tr><td colspan="6" class="empty-state">No unmapped active users match this scope.</td></tr>`;
+            : `<tr><td colspan="5" class="empty-state">No unmapped active users match this scope.</td></tr>`;
         };
         refreshPreview();
         blScope.onchange = refreshPreview;
         blCountry.onchange = refreshPreview;
-        blDomain.oninput = refreshPreview;
 
         btnRun.onclick = async () => {
           if (!candidates.length) return;
           btnRun.disabled = true;
-          const secAuth = getSecondaryAuth();
-          const csvLines = [["Role", "Country", "Team", "Code", "Name", "LoginEmail", "Password", "Result"].map(csvCell).join(",")];
-          let created = 0, existed = 0, failed = 0;
+          blScope.disabled = true;
+          blCountry.disabled = true;
+          if (!state.appLogins) state.appLogins = {};
+          const today = new Date().toISOString().slice(0, 10);
+          const csvLines = [["Role", "Country", "Team", "Name", "LoginID", "Password"].map(csvCell).join(",")];
 
           for (let i = 0; i < candidates.length; i++) {
             const c = candidates[i];
-            blProgress.textContent = `Processing ${i + 1} / ${candidates.length}…`;
-            let result = "Created";
-            try {
-              await createUserWithEmailAndPassword(secAuth, c.email, c.password);
-              await signOut(secAuth);
-              state.userRoles[c.email] = { role: c.role, actorId: c.actorId };
-              created++;
-            } catch (err) {
-              if (err?.code === "auth/email-already-in-use") {
-                state.userRoles[c.email] = { role: c.role, actorId: c.actorId };
-                result = "Already existed — role mapped";
-                existed++;
-              } else {
-                result = `Error: ${err?.code || err?.message || err}`;
-                failed++;
-              }
-            }
-            csvLines.push([
-              c.role, c.country, c.team, c.code, c.name,
-              c.email, result === "Created" ? c.password : "(unchanged)", result
-            ].map(csvCell).join(","));
+            blProgress.textContent = `Creating ${i + 1} / ${candidates.length}…`;
+            const salt = randomHex(16);
+            const hash = await hashPassword(c.password, salt);
+            state.appLogins[c.loginId.toLowerCase()] = {
+              loginId: c.loginId,
+              role: c.role,
+              actorId: c.actorId,
+              active: true,
+              salt,
+              hash,
+              pwdVersion: 1,
+              updatedAt: today
+            };
+            csvLines.push([c.role, c.country, c.team, c.name, c.loginId, c.password].map(csvCell).join(","));
           }
 
           await persistOrgConfig();
-          const fname = `pharmacrm_logins_${new Date().toISOString().slice(0, 10)}.csv`;
+          const fname = `pharmacrm_logins_${today}.csv`;
           downloadCsvFile(csvLines, fname);
-          closeModal();
-          toast(`Done! Created ${created}, mapped ${existed} existing${failed ? `, ${failed} failed` : ""}. Saved ${fname}`, failed ? "warn" : "ok");
-          render();
+          blProgress.textContent = `Done! Created ${candidates.length} login(s).`;
+          toast(`Created ${candidates.length} login(s) and downloaded ${fname}`);
+          const foot = document.getElementById("modalFoot");
+          if (foot) {
+            foot.innerHTML = `<button type="button" class="btn btn-secondary" id="btnDlCsvAgain">Download CSV Again</button>
+              <button type="button" class="btn btn-primary" id="btnBulkDone">Done</button>`;
+            document.getElementById("btnDlCsvAgain").onclick = () => downloadCsvFile(csvLines, fname);
+            document.getElementById("btnBulkDone").onclick = () => { closeModal(); render(); };
+          } else {
+            closeModal();
+            render();
+          }
         };
       };
     }
 
+    // ---- Manage Existing Logins Table (Search, Filter, Reset Password, Disable/Enable, Delete) ----
+    const loginSearch = document.getElementById("loginSearch");
+    const loginRoleFilter = document.getElementById("loginRoleFilter");
+    const appLoginsTbody = document.getElementById("appLoginsTbody");
+    const loginTotalCount = document.getElementById("loginTotalCount");
+
+    const renderLoginsTable = () => {
+      if (!appLoginsTbody) return;
+      const q = (loginSearch?.value || "").trim().toLowerCase();
+      const rf = loginRoleFilter?.value || "all";
+      const allEntries = Object.entries(state.appLogins || {}).sort((a, b) => {
+        const order = { admin: 0, manager: 1, rep: 2 };
+        const diff = (order[a[1].role] ?? 9) - (order[b[1].role] ?? 9);
+        return diff !== 0 ? diff : String(a[1].loginId || a[0]).localeCompare(String(b[1].loginId || b[0]));
+      });
+      if (loginTotalCount) loginTotalCount.textContent = String(allEntries.length);
+      const rows = allEntries.map(([key, v]) => {
+        const person = v.role === "manager" ? getManager(v.actorId) : v.role === "rep" ? getRep(v.actorId) : null;
+        const name = v.role === "admin" ? "Admin (All Countries)" : (person?.name || v.actorId || "—");
+        const team = v.role === "admin" ? "All Teams" : (getTeam(person?.teamId)?.name || "");
+        const country = v.role === "admin" ? "" : (getCountry(person?.countryId)?.name || "");
+        return { key, v, name, team, country };
+      }).filter(item => {
+        if (rf !== "all" && item.v.role !== rf) return false;
+        if (!q) return true;
+        return `${item.v.loginId || item.key} ${item.name} ${item.team} ${item.country}`.toLowerCase().includes(q);
+      });
+
+      if (!rows.length) {
+        appLoginsTbody.innerHTML = `<tr><td colspan="5" class="empty-state">${allEntries.length ? "No logins match your search." : "No in-app logins created yet. Start with Step 1 above or click Bulk Create IDs & Passwords."}</td></tr>`;
+        return;
+      }
+
+      appLoginsTbody.innerHTML = rows.map(({ key, v, name, team, country }) => {
+        const isActive = v.active !== false;
+        const roleBadge = v.role === "admin" ? "badge-slate" : v.role === "manager" ? "badge-blue" : "badge-teal";
+        return `<tr>
+          <td class="small" style="font-family:monospace; font-weight:700;">${escHtml(v.loginId || key)}</td>
+          <td><strong>${escHtml(name)}</strong></td>
+          <td><span class="badge ${roleBadge}">${escHtml(v.role)}</span> <span class="small muted">${escHtml(team)}${country ? ` · ${escHtml(country)}` : ""}</span></td>
+          <td><span class="badge ${isActive ? "badge-approved" : "badge-rejected"}">${isActive ? "Active" : "Disabled"}</span></td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button type="button" class="btn btn-secondary btn-sm" data-reset-login="${escHtml(key)}">Reset Password</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-toggle-login="${escHtml(key)}">${isActive ? "Disable" : "Enable"}</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-del-login="${escHtml(key)}" style="color:var(--rose);">Delete</button>
+          </td>
+        </tr>`;
+      }).join("");
+
+      appLoginsTbody.querySelectorAll("[data-reset-login]").forEach(btn => {
+        btn.onclick = () => {
+          const key = btn.dataset.resetLogin;
+          const entry = state.appLogins?.[key];
+          if (!entry) return;
+          const person = entry.role === "manager" ? getManager(entry.actorId) : entry.role === "rep" ? getRep(entry.actorId) : null;
+          const who = entry.role === "admin" ? "Admin (All Countries)" : (person?.name || entry.actorId);
+          openModal(
+            `Reset Password — ${entry.loginId || key}`,
+            `<div class="small muted" style="margin-bottom:10px;">Setting a new password for <strong>${escHtml(who)}</strong> immediately signs out any old session on their device.</div>
+            <div class="form-field">
+              <label>New Password (min 6 characters) <span class="req">*</span></label>
+              <div class="flex-center" style="gap:6px;">
+                <input type="text" id="resetNewPass" minlength="6" style="flex:1; font-family:monospace;" value="${escHtml(generateStrongPassword())}" />
+                <button type="button" class="btn btn-secondary btn-sm" id="btnGenResetPass">New</button>
+              </div>
+            </div>`,
+            `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+             <button type="button" class="btn btn-primary" id="btnSaveResetPass">Save New Password</button>`
+          );
+          document.getElementById("btnGenResetPass").onclick = () => {
+            document.getElementById("resetNewPass").value = generateStrongPassword();
+          };
+          document.getElementById("btnSaveResetPass").onclick = async () => {
+            const newPass = document.getElementById("resetNewPass").value;
+            if (!newPass || newPass.length < 6) return toast("Password must be at least 6 characters.", "error");
+            const salt = randomHex(16);
+            const hash = await hashPassword(newPass, salt);
+            entry.salt = salt;
+            entry.hash = hash;
+            entry.pwdVersion = (Number(entry.pwdVersion) || 1) + 1;
+            entry.updatedAt = new Date().toISOString().slice(0, 10);
+            if (appSession && appSession.loginId === key) {
+              saveAppSession({ ...appSession, pwdVersion: entry.pwdVersion });
+            }
+            await persistOrgConfig();
+            renderLoginsTable();
+            showCredentialModal(
+              "Password Reset — Share Privately",
+              "New password saved. Old sessions are now signed out.",
+              { name: who, role: entry.role, loginId: entry.loginId || key, password: newPass }
+            );
+          };
+        };
+      });
+
+      appLoginsTbody.querySelectorAll("[data-toggle-login]").forEach(btn => {
+        btn.onclick = async () => {
+          const key = btn.dataset.toggleLogin;
+          const entry = state.appLogins?.[key];
+          if (!entry) return;
+          const disabling = entry.active !== false;
+          if (disabling && entry.role === "admin" && state.requireAuth && countActiveAdmins() <= 1) {
+            return toast("Cannot disable the last active Admin while Require Sign-In is ON.", "warn");
+          }
+          entry.active = !disabling;
+          entry.updatedAt = new Date().toISOString().slice(0, 10);
+          await persistOrgConfig();
+          toast(`${entry.loginId || key} ${disabling ? "disabled" : "enabled"}.`);
+          render();
+        };
+      });
+
+      appLoginsTbody.querySelectorAll("[data-del-login]").forEach(btn => {
+        btn.onclick = () => {
+          const key = btn.dataset.delLogin;
+          const entry = state.appLogins?.[key];
+          if (!entry) return;
+          if (entry.role === "admin" && entry.active !== false && state.requireAuth && countActiveAdmins() <= 1) {
+            return toast("Cannot delete the last active Admin while Require Sign-In is ON.", "warn");
+          }
+          openModal(
+            `Delete Login ID "${entry.loginId || key}"?`,
+            `<div class="notice danger">This removes the login ID permanently. All historical expense records remain intact.</div>`,
+            `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+             <button type="button" class="btn btn-rose" id="btnConfirmDelLogin">Delete Login</button>`
+          );
+          document.getElementById("btnConfirmDelLogin").onclick = async () => {
+            delete state.appLogins[key];
+            if (appSession && appSession.loginId === key) clearAppSession();
+            await persistOrgConfig();
+            closeModal();
+            toast(`Deleted login "${entry.loginId || key}".`);
+            render();
+          };
+        };
+      });
+    };
+    renderLoginsTable();
+    if (loginSearch) loginSearch.oninput = renderLoginsTable;
+    if (loginRoleFilter) loginRoleFilter.onchange = renderLoginsTable;
+
     document.getElementById("chkRequireAuth").onchange = async e => {
-      if (e.target.checked && !authUser) {
-        e.target.checked = false;
-        return toast("Sign in with your Firebase Admin account first before turning on Require Sign-In.", "warn");
+      if (e.target.checked) {
+        if (getActiveSession()?.role !== "admin") {
+          e.target.checked = false;
+          toast("Create and sign in with your Admin Login first before turning on Require Sign-In.", "warn");
+          const setupEl = document.getElementById("formSetupAdmin");
+          if (setupEl) {
+            setupEl.scrollIntoView({ behavior: "smooth", block: "center" });
+            const inp = document.getElementById("admLoginId");
+            if (inp) inp.focus();
+          }
+          return;
+        }
       }
       state.requireAuth = e.target.checked;
       await persistOrgConfig();
@@ -5361,15 +5896,52 @@ import {
     const blocked = isAccessBlockedByAuth();
     if (blocked === "signin") {
       container.innerHTML = `
-        <div class="card" style="max-width:460px; margin:48px auto; text-align:center;">
-          <div class="card-body" style="padding:32px 24px;">
-            <div class="brand-icon" style="margin:0 auto 14px; width:48px; height:48px; font-size:20px;">Px</div>
-            <h2 style="margin:0 0 8px;">Sign In Required</h2>
-            <p class="small muted" style="margin:0 0 20px;">This PharmaCRM Expense workspace requires your company Firebase Auth account.</p>
-            <button class="btn btn-primary" id="btnGateSignIn">Sign In with Email &amp; Password</button>
+        <div class="card" style="max-width:440px; margin:40px auto;">
+          <div class="card-body" style="padding:28px 24px;">
+            <div style="text-align:center; margin-bottom:18px;">
+              <div class="brand-icon" style="margin:0 auto 12px; width:48px; height:48px; font-size:20px;">Px</div>
+              <h2 style="margin:0 0 6px;">Sign In</h2>
+              <p class="small muted" style="margin:0;">Enter your assigned Login ID and Password.</p>
+            </div>
+            <form id="formInlineSignIn">
+              <div class="form-field" style="margin-bottom:12px;">
+                <label>Login ID (or Email) <span class="req">*</span></label>
+                <input type="text" id="gateLoginId" required placeholder="e.g. MCACAMR7 or admin" autocomplete="username" />
+              </div>
+              <div class="form-field" style="margin-bottom:14px;">
+                <label>Password <span class="req">*</span></label>
+                <div class="flex-center" style="gap:6px;">
+                  <input type="password" id="gatePass" required placeholder="Enter password" autocomplete="current-password" style="flex:1;" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnToggleGatePass">Show</button>
+                </div>
+              </div>
+              <div id="gateErrMsg" class="small" style="color:var(--rose); margin-bottom:10px; display:none;"></div>
+              <button type="submit" class="btn btn-primary" id="btnGateSignIn" style="width:100%; justify-content:center;">Sign In</button>
+            </form>
+            <p class="small muted" style="margin:14px 0 0; text-align:center;">Forgot password? Contact your Admin to reset it.</p>
           </div>
         </div>`;
-      document.getElementById("btnGateSignIn").onclick = openSignInModal;
+      bindPasswordToggle("btnToggleGatePass", "gatePass");
+      document.getElementById("formInlineSignIn").onsubmit = async e => {
+        e.preventDefault();
+        const idVal = document.getElementById("gateLoginId").value.trim();
+        const pwVal = document.getElementById("gatePass").value;
+        const errEl = document.getElementById("gateErrMsg");
+        const btn = document.getElementById("btnGateSignIn");
+        errEl.style.display = "none";
+        btn.disabled = true;
+        btn.textContent = "Signing in…";
+        try {
+          const who = await performSignIn(idVal, pwVal);
+          toast(`Signed in as ${who}`);
+        } catch (err) {
+          errEl.textContent = err?.message || "Sign-in failed.";
+          errEl.style.display = "block";
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Sign In";
+        }
+      };
       return;
     }
     if (blocked === "unmapped") {
@@ -5377,11 +5949,11 @@ import {
         <div class="card" style="max-width:500px; margin:48px auto; text-align:center;">
           <div class="card-body" style="padding:32px 24px;">
             <h2 style="margin:0 0 8px;">Account Pending Role Assignment</h2>
-            <p class="small muted" style="margin:0 0 18px;">You are signed in as <strong>${escHtml(authUser?.email)}</strong>, but an Admin has not mapped your email to an Admin, Manager, or Medical Rep role yet.</p>
+            <p class="small muted" style="margin:0 0 18px;">You are signed in as <strong>${escHtml(getActiveSession()?.id || "")}</strong>, but an Admin has not mapped your account to a role yet.</p>
             <button class="btn btn-secondary" id="btnGateSignOut">Sign Out</button>
           </div>
         </div>`;
-      document.getElementById("btnGateSignOut").onclick = () => signOut(auth);
+      document.getElementById("btnGateSignOut").onclick = performSignOut;
       return;
     }
     if (ui.view === "dashboard") renderDashboard(container);
