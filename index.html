@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>PharmaCRM Expense Tracker — Multi-Country Model App</title>
+<title>Micro Labs CRM</title>
 <style>
   :root {
     --bg: #f7f9fc;
@@ -131,6 +131,15 @@
     padding: 5px 10px; border-radius: 6px; cursor: pointer; transition: all 0.15s;
   }
   .role-pill.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-sm); }
+  .lang-switcher {
+    display: inline-flex; align-items: center; background: var(--surface-2); border: 1px solid var(--border-strong);
+    border-radius: 6px; padding: 2px; gap: 2px;
+  }
+  .lang-pill {
+    border: none; background: transparent; color: var(--text-muted); font-size: 11.5px; font-weight: 700;
+    padding: 4px 8px; border-radius: 4px; cursor: pointer; letter-spacing: 0.03em;
+  }
+  .lang-pill.active { background: #002395; color: #ffffff; }
   .actor-select {
     padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 8px;
     background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 500; max-width: 220px;
@@ -438,36 +447,36 @@
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="brand">
-      <div class="brand-icon">Px</div>
+      <div class="brand-icon">Mx</div>
       <div class="brand-text">
-        <strong>PharmaCRM Expense</strong>
+        <strong>Micro Labs CRM</strong>
         <span>Cameroon A2P · 4 Countries Model</span>
       </div>
     </div>
     <nav class="nav" id="sidebarNav">
-      <div class="nav-label">Overview</div>
+      <div class="nav-label" data-nav-label="overview">Overview</div>
       <button class="nav-btn active" data-view="dashboard">
-        Dashboard &amp; Summary
+        <span class="nav-text">Dashboard &amp; Summary</span>
       </button>
       <button class="nav-btn" data-view="reports">
-        Manager-Wise Reports
+        <span class="nav-text">Manager-Wise Reports</span>
       </button>
 
-      <div class="nav-label">Operations</div>
+      <div class="nav-label" data-nav-label="operations">Operations</div>
       <button class="nav-btn" data-view="approvals">
-        Manager Validation
+        <span class="nav-text">Manager Validation</span>
         <span class="nav-badge" id="pendingBadge">0</span>
       </button>
       <button class="nav-btn" data-view="funds">
-        Funds &amp; Distribution
+        <span class="nav-text">Funds &amp; Distribution</span>
       </button>
       <button class="nav-btn" data-view="submit">
-        Submit CRM Activity
+        <span class="nav-text">Submit CRM Activity</span>
       </button>
 
-      <div class="nav-label">Configuration</div>
+      <div class="nav-label" data-nav-label="configuration">Configuration</div>
       <button class="nav-btn" data-view="settings">
-        Countries, Teams &amp; Activities
+        <span class="nav-text">Countries, Teams &amp; Activities</span>
       </button>
     </nav>
     <div class="sidebar-foot">
@@ -495,6 +504,10 @@
           <button class="role-pill" data-role="rep">Medical Rep</button>
         </div>
         <select class="actor-select" id="actorSelect" style="display:none;"></select>
+        <div class="lang-switcher" id="langSwitcher" title="Language / Langue">
+          <button type="button" class="lang-pill active" data-lang="en">EN</button>
+          <button type="button" class="lang-pill" data-lang="fr">FR</button>
+        </div>
         <div class="auth-area" id="authArea">
           <button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignIn">Sign In</button>
         </div>
@@ -553,6 +566,489 @@ import {
   "use strict";
 
   const STORAGE_KEY = "pharmacrm_expense_model_v3";
+  const LANG_KEY = "pharmacrm_lang_v1";
+  let currentLang = "en";
+  try { currentLang = localStorage.getItem(LANG_KEY) === "fr" ? "fr" : "en"; } catch (e) { /* ignore */ }
+  document.documentElement.lang = currentLang;
+
+  const FR_EXACT = {
+    // Navigation, Roles & Auth
+    "Dashboard & Summary": "Tableau de Bord",
+    "Dashboard & Fund Summary": "Tableau de Bord & Synthèse",
+    "Manager-Wise Reports": "Rapports par Manager",
+    "Manager-Wise Expense Reports": "Rapports de Dépenses par Manager",
+    "Manager Validation": "Validation Manager",
+    "Manager Final Validation": "Validation Finale Manager",
+    "Funds & Distribution": "Fonds & Distribution",
+    "Funds Received & Distribution": "Fonds Reçus & Distribution",
+    "Submit CRM Activity": "Soumettre Activité CRM",
+    "Countries, Teams & Activities": "Pays, Équipes & Activités",
+    "Countries, Teams & Activity List": "Pays, Équipes & Liste d'Activités",
+    "Overview": "Vue d'ensemble",
+    "Operations": "Opérations",
+    "Configuration": "Configuration",
+    "Admin": "Admin",
+    "Manager": "Manager",
+    "Medical Rep": "Délégué Médical",
+    "Sign In": "Connexion",
+    "Sign Out": "Déconnexion",
+    "Sign In — Micro Labs CRM": "Connexion — Micro Labs CRM",
+    "Show": "Afficher",
+    "Hide": "Masquer",
+    "Login ID (or Email)": "Identifiant (ou Email)",
+    "Password": "Mot de passe",
+    "Enter password": "Saisir le mot de passe",
+    "Enter your assigned Login ID and Password.": "Saisissez votre identifiant et votre mot de passe.",
+    "Forgot password? Contact your Admin to reset it.": "Mot de passe oublié ? Contactez votre Admin pour le réinitialiser.",
+    "Signing in…": "Connexion…",
+    "Incorrect Login ID or Password.": "Identifiant ou mot de passe incorrect.",
+    "This account is disabled. Contact Admin.": "Ce compte est désactivé. Contactez l'Admin.",
+    "Please enter both Login ID and Password.": "Veuillez saisir l'identifiant et le mot de passe.",
+    "Signed out.": "Déconnecté.",
+    "Account Pending Role Assignment": "Compte en Attente d'Attribution de Rôle",
+    "Copied!": "Copié !",
+    "Could not copy automatically — please select and copy.": "Copie automatique impossible — veuillez sélectionner et copier.",
+    "Menu": "Menu",
+    "Preview": "Aperçu",
+    "Rep Ledger": "Détail Délégué",
+    "e.g. MCACAMR7 or admin": "ex. MCACAMR7 ou admin",
+    "Language / Langue": "Langue / Language",
+    "Sign in with your assigned": "Connectez-vous avec votre",
+    "(or legacy Firebase Email).": "(ou Email Firebase existant).",
+    "Session ended (account disabled or password changed). Please sign in again.": "Session terminée (compte désactivé ou mot de passe modifié). Veuillez vous reconnecter.",
+
+    // Dashboard & KPIs
+    "Total Fund Given": "Fonds Totaux Alloués",
+    "Distributed to Reps": "Distribués aux Délégués",
+    "Approved CRM Spend": "Dépenses CRM Approuvées",
+    "Pending Validation": "En Attente de Validation",
+    "Final Balance": "Solde Final",
+    "Fund Distribution Summary": "Résumé de Distribution des Fonds",
+    "Switch view level: Country, Team, Manager, or Medical Rep": "Changer le niveau : Pays, Équipe, Manager ou Délégué",
+    "Spend by CRM Activity": "Dépenses par Activité CRM",
+    "Click any activity to view complete report by each rep (with photos & print)": "Cliquez sur une activité pour voir le rapport complet par délégué (photos & impression)",
+    "Country-Wise Breakdown": "Répartition par Pays",
+    "Team-Wise & Manager-Wise Breakdown": "Répartition par Équipe et Manager",
+    "Medical Rep-Wise Balances (Click a Rep for Full Ledger & Photos)": "Soldes par Délégué Médical (cliquez pour le détail et les photos)",
+    "Country": "Pays",
+    "Team": "Équipe",
+    "Rep": "Délégué",
+    "Item": "Élément",
+    "Teams": "Équipes",
+    "Reps": "Délégués",
+    "Fund Given": "Fonds Alloués",
+    "Distributed": "Distribués",
+    "Undistributed": "Non Distribués",
+    "Distributed / Received": "Distribués / Reçus",
+    "Approved": "Approuvé",
+    "Approved Spend": "Dépenses Approuvées",
+    "Pending": "En attente",
+    "Rejected": "Rejeté",
+    "Available Balance": "Solde Disponible",
+    "Funds Received": "Fonds Reçus",
+    "Final Rep Balance": "Solde Final Délégué",
+    "% Used": "% Utilisé",
+    "Activities": "Activités",
+    "All Countries": "Tous les Pays",
+    "All Teams": "Toutes les Équipes",
+    "All Managers": "Tous les Managers",
+    "All Medical Reps": "Tous les Délégués",
+    "All Activities": "Toutes les Activités",
+    "All Dates": "Toutes les Dates",
+    "Period From": "Du",
+    "Period To": "Au",
+    "Quick Period": "Période Rapide",
+    "Custom / Select…": "Personnalisé / Choisir…",
+    "This Month": "Ce mois-ci",
+    "Last Month": "Le mois dernier",
+    "Last 30 Days": "30 derniers jours",
+    "This Quarter": "Ce trimestre",
+    "This Year": "Cette année",
+    "Reset Filters": "Réinitialiser",
+    "Activity Type": "Type d'Activité",
+    "No data for current filter.": "Aucune donnée pour ce filtre.",
+    "No activities in current filter.": "Aucune activité pour ce filtre.",
+    "Action": "Action",
+    "Code": "Code",
+    "No managers match filter.": "Aucun manager ne correspond au filtre.",
+
+    // Reports, Approvals & Funds
+    "Activity Details CSV": "CSV Détails Activités",
+    "Export Activity Details CSV": "Exporter CSV Activités",
+    "Export Filtered Activities CSV": "Exporter CSV Filtré",
+    "Manager Summary CSV": "CSV Résumé Managers",
+    "Export Manager Summary CSV": "Exporter CSV Managers",
+    "Export CSV": "Exporter CSV",
+    "Export Rep CSV": "Exporter CSV Délégué",
+    "Print / PDF": "Imprimer / PDF",
+    "Print / PDF (with Photos)": "Imprimer / PDF (avec Photos)",
+    "Print Rep (with Photos)": "Imprimer Délégué (avec Photos)",
+    "Print This Activity (with Photos)": "Imprimer cette Activité (avec Photos)",
+    "Print Rep Complete Report (with Photos)": "Imprimer Rapport Complet Délégué (Photos)",
+    "View / Print Activity": "Voir / Imprimer Activité",
+    "View Ledger": "Voir Détail",
+    "Rep Balance": "Solde Délégué",
+    "Full Rep Ledger": "Détail Complet Délégué",
+    "Full Report / Print": "Rapport Complet / Imprimer",
+    "✓ Final Approve": "✓ Approuver",
+    "Reject & Refund": "Rejeter & Rembourser",
+    "Confirm Reject & Refund": "Confirmer Rejet & Remboursement",
+    "✉ Email": "✉ Email",
+    "✉ Email Manager": "✉ Envoyer au Manager",
+    "✉ Retry Auto-Email": "✉ Réessayer Email Auto",
+    "Open in Gmail": "Ouvrir dans Gmail",
+    "Deducted from rep balance": "Déduit du solde du délégué",
+    "Refunded to rep balance": "Remboursé au solde du délégué",
+    "Viewing as Medical Rep (read-only validation status)": "Vue Délégué Médical (statut de validation en lecture seule)",
+    "Click any bill or activity photo to inspect fullscreen": "Cliquez sur une facture ou photo pour l'agrandir",
+    "1. Allocate Fund to Manager": "1. Allouer des Fonds au Manager",
+    "Company budget → Manager pool": "Budget société → Enveloppe Manager",
+    "2. Distribute Fund to Medical Rep": "2. Distribuer des Fonds au Délégué",
+    "Distribute Fund to Medical Rep": "Distribuer des Fonds au Délégué",
+    "Manager pool → Rep advance balance": "Enveloppe Manager → Solde avance délégué",
+    "3. Delegate Report: Funds Received": "3. Déclaration Délégué : Fonds Reçus",
+    "2. Delegate Report: Funds Received": "2. Déclaration Délégué : Fonds Reçus",
+    "Delegate Report: Funds Received": "Déclaration Délégué : Fonds Reçus",
+    "Each medical rep logs and confirms the money they received into their running balance": "Chaque délégué déclare et confirme les fonds reçus dans son solde",
+    "Allocate to Manager": "Allouer au Manager",
+    "Distribute to Rep": "Distribuer au Délégué",
+    "Log Funds Received": "Enregistrer Fonds Reçus",
+    "Delegate / Rep": "Délégué / Rep",
+    "Amount": "Montant",
+    "Amount Received": "Montant Reçu",
+    "Date": "Date",
+    "Date Received": "Date de Réception",
+    "Note": "Note",
+    "Note / Reference": "Note / Référence",
+    "Receipt / Transfer Ref": "Réf. Reçu / Virement",
+    "Fund Flow Ledger": "Journal des Mouvements",
+    "Allocations": "Allocations",
+    "Distributions": "Distributions",
+    "Rep Reports": "Déclarations Délégués",
+    "All": "Tout",
+    "ID": "ID",
+    "Type": "Type",
+    "Party": "Partie",
+    "Details": "Détails",
+    "Source": "Source",
+    "Reference": "Référence",
+    "Manager Advance": "Avance Manager",
+    "Rep Reported": "Déclaré par Délégué",
+    "No funds recorded yet.": "Aucun fonds enregistré pour le moment.",
+    "No CRM activities submitted yet.": "Aucune activité CRM soumise pour le moment.",
+    "Company → Manager": "Société → Manager",
+    "Manager → Rep": "Manager → Délégué",
+    "Rep Funds Received": "Fonds Reçus Délégué",
+    "+ Submit Activity for Rep": "+ Soumettre Activité pour Délégué",
+    "Clear Period": "Effacer Période",
+    "Activity CSV": "CSV Activités",
+
+    // Submit CRM Activity
+    "Submit New CRM Activity": "Soumettre une Activité CRM",
+    "Amount deducts automatically from Funds Received and goes to Manager for final validation": "Le montant est déduit automatiquement des Fonds Reçus et envoyé au Manager pour validation",
+    "Both Photos Required": "2 Justificatifs Obligatoires",
+    "Medical Rep / Delegate": "Délégué Médical",
+    "Activity Date": "Date de l'Activité",
+    "Specify \"Other:\" Activity": "Préciser l'activité « Autre »",
+    "Enter custom activity name & objective": "Saisir le nom et l'objectif de l'activité",
+    "Stakeholder Type": "Type d'Interlocuteur",
+    "Doctor": "Médecin",
+    "Pharmacist": "Pharmacien",
+    "Other Key Stakeholder": "Autre Partie Prenante",
+    "Doctor / Pharmacist / Stakeholder Name": "Nom du Médecin / Pharmacien / Interlocuteur",
+    "Notes / Objectif": "Notes / Objectif",
+    "Enter amount to preview remaining balance after auto-deduction.": "Saisissez le montant pour voir le solde restant après déduction.",
+    "1. Bills / Receipts": "1. Factures / Reçus",
+    "2. Activity Proof": "2. Preuve d'Activité",
+    "Upload 1–5 photos or PDF invoices": "Téléverser 1 à 5 photos ou PDF",
+    "Upload 1–5 dinner/CME photos or PDFs": "Téléverser 1 à 5 photos ou PDF de l'événement",
+    "+ Add Photos / PDF": "+ Ajouter Photos / PDF",
+    "Use Sample Receipt": "Utiliser Reçu Exemple",
+    "Use Sample Event": "Utiliser Photo Exemple",
+    "Submit Activity & Deduct Balance": "Soumettre l'Activité & Déduire du Solde",
+    "Validating Manager:": "Manager Validateur :",
+    "No bill attached": "Aucune facture jointe",
+    "No activity proof attached": "Aucune preuve jointe",
+    "Tap to view": "Toucher pour voir",
+    "Uploading & Saving…": "Envoi & Sauvegarde…",
+    "Sending Approval Email…": "Envoi de l'email d'approbation…",
+
+    // Settings & Login Management
+    "4 Countries & Currencies": "4 Pays & Devises",
+    "Rename countries or change currency — updates all reports & charts live": "Renommez les pays ou changez la devise — mise à jour en direct",
+    "Country Name": "Nom du Pays",
+    "Currency": "Devise",
+    "Save": "Enregistrer",
+    "Save Changes": "Enregistrer Modifications",
+    "Custom CRM Activity List": "Liste des Activités CRM",
+    "Pre-loaded with your exact bilingual English/French list": "Pré-chargée avec votre liste bilingue anglais/français",
+    "Add new CRM activity...": "Ajouter une activité CRM…",
+    "+ Add": "+ Ajouter",
+    "Remove": "Retirer",
+    "Teams & Managers": "Équipes & Managers",
+    "Create new teams (10+ per country), edit team/manager details, or delete empty teams": "Créez des équipes (10+ par pays), modifiez ou supprimez les équipes vides",
+    "Team Name": "Nom de l'Équipe",
+    "Manager Name": "Nom du Manager",
+    "Manager Email (Approver)": "Email du Manager (Approbateur)",
+    "Manager Email": "Email Manager",
+    "+ Create Team": "+ Créer Équipe",
+    "Edit": "Modifier",
+    "Delete": "Supprimer",
+    "No teams configured yet.": "Aucune équipe configurée.",
+    "Automatic Email Notifications (EmailJS)": "Notifications Email Automatiques (EmailJS)",
+    "Automatically emails the rep's Manager (Approver) in the background — free up to 200 emails/month at emailjs.com": "Envoie automatiquement un email au Manager (Approbateur) — gratuit jusqu'à 200 emails/mois sur emailjs.com",
+    "Auto-Email Active": "Email Auto Actif",
+    "Not Configured": "Non Configuré",
+    "Enable Automatic EmailJS Sending": "Activer l'envoi automatique EmailJS",
+    "Sends emails directly via EmailJS instead of opening a Gmail tab.": "Envoie directement via EmailJS au lieu d'ouvrir Gmail.",
+    "Auto-send immediately when a rep submits an activity": "Envoyer automatiquement dès la soumission d'une activité",
+    "Emails the rep's assigned Manager automatically the moment an activity is submitted.": "Envoie un email au Manager assigné dès la soumission.",
+    "Send Test Email": "Envoyer Email Test",
+    "Save EmailJS Settings": "Enregistrer EmailJS",
+    "Your email for test message…": "Votre email pour le test…",
+    "Manager (Approver) Emails": "Emails des Managers (Approbateurs)",
+    "Recipient email address used when automatically emailing or opening Gmail for each team's approver": "Adresse email utilisée pour l'approbateur de chaque équipe",
+    "Save All Manager Emails": "Enregistrer Tous les Emails",
+    "Manage Medical Reps": "Gérer les Délégués Médicaux",
+    "Add new Employee IDs, bulk paste from Excel/CSV, edit details/team/status (Active, Vacant, Hold), or delete reps — syncs live to Firebase": "Ajoutez des délégués, importez depuis Excel/CSV, modifiez ou supprimez — synchro Firebase",
+    "Bulk Import (Excel/CSV)": "Import en Masse (Excel/CSV)",
+    "Team / Supervisor": "Équipe / Superviseur",
+    "Employee ID / Code": "Matricule / Code",
+    "Medical Rep Full Name": "Nom Complet du Délégué",
+    "HQ City": "Ville HQ",
+    "Status": "Statut",
+    "Active": "Actif",
+    "Vacant": "Vacant",
+    "Hold": "En pause",
+    "Disabled": "Désactivé",
+    "+ Add Rep": "+ Ajouter Délégué",
+    "Search by name, Employee ID, HQ, team, or supervisor…": "Rechercher par nom, matricule, HQ, équipe ou superviseur…",
+    "Medical Rep & HQ": "Délégué & HQ",
+    "Country / Team & Supervisor": "Pays / Équipe & Superviseur",
+    "No medical reps match your search/filter.": "Aucun délégué ne correspond à la recherche.",
+    "User Login IDs & Passwords (Managed Inside App)": "Identifiants & Mots de Passe (Gérés dans l'App)",
+    "Create, reset passwords, disable, or delete logins right here — no Firebase Console needed": "Créez, réinitialisez, désactivez ou supprimez les accès ici — sans Console Firebase",
+    "Bulk Create IDs & Passwords": "Création en Masse (IDs & Mots de Passe)",
+    "Bulk Create Login IDs & Passwords (In-App)": "Création en Masse d'IDs & Mots de Passe (App)",
+    "Sign-In Required": "Connexion Requise",
+    "Demo Switcher Open": "Mode Démo Ouvert",
+    "Step 1: Set Your Admin Login ID & Password": "Étape 1 : Créer votre Identifiant & Mot de Passe Admin",
+    "Create your Admin account first so you stay locked in full control when Sign-In is turned on.": "Créez d'abord votre compte Admin afin de garder le contrôle complet lorsque la connexion est activée.",
+    "Admin Login ID": "Identifiant Admin",
+    "Admin Password": "Mot de Passe Admin",
+    "Create Admin Login & Sign In": "Créer Compte Admin & Connexion",
+    "Require Sign-In for all users": "Exiger la connexion pour tous les utilisateurs",
+    "When ON, everyone must sign in with their Login ID & Password (Managers see only their own team; Reps see only themselves). Only Admin can reset passwords.": "Activé : chacun se connecte avec son Identifiant et Mot de passe (Managers : leur équipe ; Délégués : leurs données). Seul l'Admin peut réinitialiser les mots de passe.",
+    "1-Click Create Single Login ID & Password": "Créer un Identifiant & Mot de Passe (1 Clic)",
+    "Role": "Rôle",
+    "Person": "Personne",
+    "Login ID": "Identifiant",
+    "New": "Nouveau",
+    "+ Create ID & Password": "+ Créer ID & Mot de Passe",
+    "Manage Existing Logins": "Gérer les Comptes Existants",
+    "Search ID, name, or team…": "Rechercher ID, nom ou équipe…",
+    "All Roles": "Tous les Rôles",
+    "Role / Team": "Rôle / Équipe",
+    "Actions": "Actions",
+    "Reset Password": "Réinitialiser Mot de Passe",
+    "Disable": "Désactiver",
+    "Enable": "Activer",
+    "No logins match your search.": "Aucun compte ne correspond à la recherche.",
+    "No in-app logins created yet. Start with Step 1 above or click Bulk Create IDs & Passwords.": "Aucun compte créé. Commencez par l'Étape 1 ou cliquez sur Création en Masse.",
+    "Advanced: Legacy Firebase Auth Email Mappings (Optional)": "Avancé : Anciens Accès Email Firebase Auth (Optionnel)",
+    "Email (Firebase Auth user)": "Email (utilisateur Firebase Auth)",
+    "Assigned Person": "Personne Assignée",
+    "Save Role": "Enregistrer Rôle",
+    "No legacy Firebase Auth email mappings configured.": "Aucun accès email Firebase Auth configuré.",
+    "Demo Data Management": "Gestion des Données Démo",
+    "Reset Model to Clean Demo Data": "Réinitialiser les Données Démo",
+    "Scope": "Portée",
+    "Active Unmapped Reps & Managers": "Délégués & Managers Actifs sans Compte",
+    "Unmapped Managers Only": "Managers sans Compte Uniquement",
+    "Active Unmapped Reps Only": "Délégués Actifs sans Compte Uniquement",
+    "Country Filter": "Filtre Pays",
+    "Generated Password": "Mot de Passe Généré",
+    "Nothing to Create": "Rien à Créer",
+    "Create Logins & Download CSV": "Créer Comptes & Télécharger CSV",
+    "Download CSV Again": "Télécharger CSV à Nouveau",
+    "No unmapped active users match this scope.": "Aucun utilisateur actif sans compte dans cette sélection.",
+    "All active users in this scope already have Login IDs!": "Tous les utilisateurs actifs ont déjà un identifiant !",
+    "Ready-to-Send WhatsApp / SMS Message": "Message WhatsApp / SMS prêt à envoyer",
+    "Copy WhatsApp / SMS Message": "Copier le Message WhatsApp / SMS",
+    "Save New Password": "Enregistrer le Nouveau Mot de Passe",
+    "New Password (min 6 characters)": "Nouveau Mot de Passe (min. 6 caractères)",
+    "Delete Login": "Supprimer le Compte",
+    "Cancel": "Annuler",
+    "Close": "Fermer",
+    "Done": "Terminé",
+    "Retry Connection": "Réessayer Connexion",
+    "Firebase Cloud Sync Status": "Statut de Synchronisation Firebase",
+    "Yes, Reset Everything": "Oui, Tout Réinitialiser",
+    "Confirm Delete Rep": "Confirmer Suppression Délégué",
+    "Confirm Delete Team": "Confirmer Suppression Équipe",
+    "APPROVED": "APPROUVÉ",
+    "PENDING": "EN ATTENTE",
+    "REJECTED": "REJETÉ",
+    "ACTIVE": "ACTIF",
+    "Viewing": "En cours",
+    "Open PDF in New Tab": "Ouvrir PDF (Nouvel Onglet)",
+    "Download PDF": "Télécharger PDF",
+    "Person / Role": "Personne / Rôle",
+    "App URL": "Lien App",
+    "One-Time Password": "Mot de Passe Unique",
+    "Admin Login Created — Save These Details": "Compte Admin Créé — Conservez ces Accès",
+    "You are now signed in as Admin!": "Vous êtes maintenant connecté en tant qu'Admin !",
+    "Login Created — Save These Details": "Compte Créé — Conservez ces Accès",
+    "Login ID & Password saved inside the app and synced to Firebase.": "Identifiant et mot de passe enregistrés et synchronisés avec Firebase.",
+    "Password Reset — Share Privately": "Mot de Passe Réinitialisé — Partagez en Privé",
+    "New password saved. Old sessions are now signed out.": "Nouveau mot de passe enregistré. Les anciennes sessions sont déconnectées.",
+    "Save or send this privately now. Only a salted PBKDF2 hash is stored in Firestore.": "Conservez ou envoyez ceci en privé. Seul un hash PBKDF2 salé est stocké dans Firestore.",
+    "Create and sign in with your Admin Login first before turning on Require Sign-In.": "Créez et connectez-vous d'abord avec votre compte Admin avant d'activer la connexion obligatoire.",
+    "Cannot disable the last active Admin while Require Sign-In is ON.": "Impossible de désactiver le dernier Admin actif lorsque la connexion obligatoire est activée.",
+    "Cannot delete the last active Admin while Require Sign-In is ON.": "Impossible de supprimer le dernier Admin actif lorsque la connexion obligatoire est activée.",
+    "Sign-In is now required for all users.": "La connexion est maintenant obligatoire pour tous.",
+    "Demo role switcher re-enabled.": "Mode démo réactivé.",
+    "Activity Name": "Nom de l'Activité",
+    "Doctor / Stakeholder": "Médecin / Interlocuteur",
+    "Value": "Montant",
+    "Validation": "Validation",
+    "Details / Notes": "Détails / Notes",
+    "Pending Manager Approval": "En attente d'approbation Manager",
+    "Supervisor / Manager": "Superviseur / Manager",
+    "Country / Team": "Pays / Équipe",
+    "Rejection Reason:": "Motif du rejet :",
+    "Reason for Rejection": "Motif du rejet",
+    "Please enter a rejection reason.": "Veuillez saisir un motif de rejet.",
+    "Please specify the custom 'Other:' activity name.": "Veuillez préciser le nom de l'activité « Autre ».",
+    "Attach at least 1 Bill file and 1 Activity proof file (photo or PDF).": "Joignez au moins 1 facture et 1 preuve d'activité (photo ou PDF).",
+    "Enter a Login ID and password (min 6 chars).": "Saisissez un identifiant et un mot de passe (min. 6 caractères).",
+    "Enter an Admin Login ID and password (min 6 chars).": "Saisissez un identifiant Admin et un mot de passe (min. 6 caractères).",
+    "Password must be at least 6 characters.": "Le mot de passe doit contenir au moins 6 caractères.",
+    "Showing your assigned team's rep reports automatically. Use": "Affichage automatique des rapports de votre équipe. Utilisez",
+    "Click any": "Cliquez sur un",
+    "Manager row": "ligne Manager",
+    "All Rights Reserved": "Tous droits réservés"
+  };
+
+  const FR_PATTERNS = [
+    [/^Country \((\d+)\)$/, "Pays ($1)"],
+    [/^Team \((\d+)\)$/, "Équipe ($1)"],
+    [/^Medical Rep \((\d+)\)$/, "Délégué Médical ($1)"],
+    [/^All Countries \((\d+)\)$/, "Tous les Pays ($1)"],
+    [/^Pending \((\d+)\)$/, "En attente ($1)"],
+    [/^Approved \((\d+)\)$/, "Approuvé ($1)"],
+    [/^Rejected \((\d+)\)$/, "Rejeté ($1)"],
+    [/^(\d+) activities$/, "$1 activités"],
+    [/^(\d+) activity$/, "$1 activité"],
+    [/^(\d+) of (\d+) reps$/, "$1 sur $2 délégués"],
+    [/^(\d+) reps$/, "$1 délégués"],
+    [/^(\d+) teams$/, "$1 équipes"],
+    [/^Amount Spent \((.+)\)$/, "Montant Dépensé ($1)"],
+    [/^(\d+) \/ (\d+) attached$/, "$1 / $2 joint(s)"],
+    [/^Bill \/ Receipt Files \((\d+)\)$/, "Factures / Reçus ($1)"],
+    [/^Activity Proof Files \((\d+)\)$/, "Preuves d'Activité ($1)"],
+    [/^Create (\d+) Logins & Download CSV$/, "Créer $1 Comptes & Télécharger CSV"],
+    [/^Creating (\d+) \/ (\d+)…$/, "Création $1 / $2…"],
+    [/^Done! Created (\d+) login\(s\)\.$/, "Terminé ! $1 compte(s) créé(s)."],
+    [/^Signed in as (.+)$/, "Connecté en tant que $1"],
+    [/^(\d+) managers · (\d+) countries$/, "$1 managers · $2 pays"],
+    [/^(\d+) validated activities$/, "$1 activités validées"],
+    [/^(\d+) awaiting manager approval$/, "$1 en attente de validation"],
+    [/^Undistributed: (.+)$/, "Non distribué : $1"],
+    [/^(\d+)% allocated across (\d+) reps$/, "$1% répartis sur $2 délégués"],
+    [/^Teams & Managers \((\d+)\)$/, "Équipes & Managers ($1)"],
+    [/^Custom CRM Activity List \((\d+)\)$/, "Liste des Activités CRM ($1)"],
+    [/^Manage Medical Reps \((\d+)\)$/, "Gérer les Délégués Médicaux ($1)"],
+    [/^Fund Flow Ledger \((\d+)\)$/, "Journal des Mouvements ($1)"],
+    [/^CRM ACTIVITIES \((\d+)\)$/, "ACTIVITÉS CRM ($1)"],
+    [/^FUND RECEIPTS & ADVANCES \((\d+)\)$/, "FONDS REÇUS & AVANCES ($1)"],
+    [/^Period: (.+)$/, "Période : $1"],
+    [/^Assigned Manager: (.+)$/, "Manager Assigné : $1"],
+    [/^Manager Undistributed Pool: (.+)$/, "Enveloppe Manager non distribuée : $1"],
+    [/^Distribution to Medical Reps under (.+) \((\d+) reps\)$/, "Distribution aux délégués sous $1 ($2 délégués)"],
+    [/^Total Activities$/, "Total Activités"],
+    [/^Unique Reps$/, "Délégués Uniques"],
+    [/^Reset Password — (.+)$/, "Réinitialiser Mot de Passe — $1"],
+    [/^Delete Login ID "(.+)"\?$/, "Supprimer l'identifiant « $1 » ?"],
+    [/^Reject Activity (.+)$/, "Rejeter l'Activité $1"],
+    [/^Activity Submitted — (.+)$/, "Activité Soumise — $1"],
+    [/^Complete Activity Report — (.+)$/, "Rapport Complet Activité — $1"],
+    [/^BILL \/ RECEIPT (\d+)$/, "FACTURE / REÇU $1"],
+    [/^ACTIVITY PROOF (\d+)$/, "PREUVE ACTIVITÉ $1"],
+    [/^(\d+) managers · (\d+) activities in period · Total Final Balance:$/, "$1 managers · $2 activités · Solde Final Total :"],
+    [/^Current model contains$/, "Le modèle actuel contient"],
+    [/^(\d+) countries$/, "$1 pays"],
+    [/^(\d+) medical reps$/, "$1 délégués médicaux"],
+    [/^(\d+) CRM activities$/, "$1 activités CRM"],
+    [/^Ready to create (\d+) unmapped login\(s\)\.$/, "Prêt à créer $1 compte(s) sans accès."],
+    [/^(\d+) unmapped login\(s\)\.$/, "$1 compte(s) sans accès."],
+    [/^Created (\d+) login\(s\) and downloaded (.+)$/, "$1 compte(s) créé(s) et $2 téléchargé"],
+    [/^Exported (\d+) activit(y|ies) to (.+)$/, "$1 activité(s) exportée(s) vers $3"],
+    [/^Supervisor: (.+)$/, "Superviseur : $1"],
+    [/^HQ: (.+)$/, "HQ : $1"],
+    [/^Manage Existing Logins \((\d+)\)$/, "Gérer les Comptes Existants ($1)"],
+    [/^No (.+) activities matching your filters\.$/, "Aucune activité « $1 » ne correspond aux filtres."]
+  ];
+
+  function trText(str) {
+    const raw = String(str ?? "");
+    if (currentLang !== "fr") return raw;
+    const lead = raw.match(/^\s*/)?.[0] || "";
+    const trail = raw.match(/\s*$/)?.[0] || "";
+    const core = raw.trim();
+    if (!core) return raw;
+    if (Object.prototype.hasOwnProperty.call(FR_EXACT, core)) return lead + FR_EXACT[core] + trail;
+    for (const [re, rep] of FR_PATTERNS) {
+      if (re.test(core)) return lead + core.replace(re, rep) + trail;
+    }
+    return raw;
+  }
+
+  function translateDomToFrench(root) {
+    if (currentLang !== "fr" || !root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        const tag = p.tagName;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "CODE" || tag === "TEXTAREA") {
+          return NodeFilter.FILTER_REJECT;
+        }
+        const v = node.nodeValue;
+        if (!v || !v.trim()) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    let n;
+    while ((n = walker.nextNode())) {
+      const next = trText(n.nodeValue);
+      if (next !== n.nodeValue) n.nodeValue = next;
+    }
+    if (root.querySelectorAll) {
+      root.querySelectorAll("[placeholder]").forEach(el => {
+        const ph = el.getAttribute("placeholder");
+        if (ph) {
+          const next = trText(ph);
+          if (next !== ph) el.setAttribute("placeholder", next);
+        }
+      });
+      root.querySelectorAll("[title]").forEach(el => {
+        const ti = el.getAttribute("title");
+        if (ti) {
+          const next = trText(ti);
+          if (next !== ti) el.setAttribute("title", next);
+        }
+      });
+    }
+  }
+
+  function setLanguage(lang) {
+    currentLang = lang === "fr" ? "fr" : "en";
+    try { localStorage.setItem(LANG_KEY, currentLang); } catch (e) { /* ignore */ }
+    document.documentElement.lang = currentLang;
+    updateCloudBadge();
+    render();
+  }
   const firebaseConfig = {
     apiKey: "AIzaSyCE4e-7q3oOmkS_g5j2mzVfI5U6YAzgxgk",
     authDomain: "mllexpapp.firebaseapp.com",
@@ -750,9 +1246,20 @@ import {
   }
 
   function buildShareCredentialText({ name, role, loginId, password }) {
+    if (currentLang === "fr") {
+      const roleLabelFr = role === "admin" ? "Admin" : role === "manager" ? "Manager" : "Délégué Médical";
+      return [
+        `Micro Labs CRM — Identifiants de connexion`,
+        `Nom : ${name || loginId} (${roleLabelFr})`,
+        `Lien de l'App : ${getLiveAppUrl()}`,
+        `Identifiant : ${loginId}`,
+        `Mot de passe : ${password}`,
+        `Note : Seul l'Admin peut réinitialiser votre mot de passe.`
+      ].join("\n");
+    }
     const roleLabel = role === "admin" ? "Admin" : role === "manager" ? "Manager" : "Medical Rep";
     return [
-      `PharmaCRM Expense Tracker — Login Details`,
+      `Micro Labs CRM — Login Details`,
       `Name: ${name || loginId} (${roleLabel})`,
       `App Link: ${getLiveAppUrl()}`,
       `Login ID: ${loginId}`,
@@ -1238,11 +1745,11 @@ import {
     const btn = document.getElementById("sidebarFootStatus");
     if (!btn) return;
     if (cloudStatus === "live") {
-      btn.innerHTML = `<span class="dot"></span><span>Firebase Live Sync (${escHtml(firebaseConfig.projectId)})</span>`;
+      btn.innerHTML = `<span class="dot"></span><span>${currentLang === "fr" ? "Synchro Firebase en direct" : "Firebase Live Sync"} (${escHtml(firebaseConfig.projectId)})</span>`;
     } else if (cloudStatus === "error") {
-      btn.innerHTML = `<span class="dot error"></span><span>Cloud Sync Offline (click info)</span>`;
+      btn.innerHTML = `<span class="dot error"></span><span>${currentLang === "fr" ? "Synchro Hors Ligne (infos)" : "Cloud Sync Offline (click info)"}</span>`;
     } else {
-      btn.innerHTML = `<span class="dot connecting"></span><span>Connecting to Firebase…</span>`;
+      btn.innerHTML = `<span class="dot connecting"></span><span>${currentLang === "fr" ? "Connexion à Firebase…" : "Connecting to Firebase…"}</span>`;
     }
   }
 
@@ -1603,16 +2110,21 @@ import {
     const btn = document.getElementById(btnId);
     const inp = document.getElementById(inputId);
     if (!btn || !inp) return;
+    btn.textContent = inp.type === "text"
+      ? (currentLang === "fr" ? "Masquer" : "Hide")
+      : (currentLang === "fr" ? "Afficher" : "Show");
     btn.onclick = () => {
       const showing = inp.type === "text";
       inp.type = showing ? "password" : "text";
-      btn.textContent = showing ? "Show" : "Hide";
+      btn.textContent = showing
+        ? (currentLang === "fr" ? "Afficher" : "Show")
+        : (currentLang === "fr" ? "Masquer" : "Hide");
     };
   }
 
   function openSignInModal() {
     openModal(
-      "Sign In — PharmaCRM",
+      "Sign In — Micro Labs CRM",
       `<form id="formFbSignIn">
         <div class="notice" style="margin-bottom:12px;">
           Sign in with your assigned <strong>Login ID</strong> and <strong>Password</strong> (or legacy Firebase Email).
@@ -1901,8 +2413,51 @@ import {
     badge.textContent = pendingCount;
     badge.style.display = pendingCount > 0 ? "inline-block" : "none";
 
-    document.getElementById("sidebarMeta").textContent =
-      `${state.countries.length} Countries · ${state.teams.length} Teams · ${state.reps.length} Reps`;
+    document.getElementById("sidebarMeta").textContent = currentLang === "fr"
+      ? `${state.countries.length} Pays · ${state.teams.length} Équipes · ${state.reps.length} Délégués`
+      : `${state.countries.length} Countries · ${state.teams.length} Teams · ${state.reps.length} Reps`;
+
+    // Language switcher & sidebar static labels
+    document.querySelectorAll(".lang-pill").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.lang === currentLang);
+    });
+    const navLblMap = currentLang === "fr"
+      ? { overview: "Vue d'ensemble", operations: "Opérations", configuration: "Configuration" }
+      : { overview: "Overview", operations: "Operations", configuration: "Configuration" };
+    document.querySelectorAll(".nav-label[data-nav-label]").forEach(el => {
+      el.textContent = navLblMap[el.dataset.navLabel] || el.textContent;
+    });
+    const navBtnMap = currentLang === "fr"
+      ? {
+          dashboard: "Tableau de Bord",
+          reports: "Rapports par Manager",
+          approvals: "Validation Manager",
+          funds: "Fonds & Distribution",
+          submit: "Soumettre Activité CRM",
+          settings: "Pays, Équipes & Activités"
+        }
+      : {
+          dashboard: "Dashboard & Summary",
+          reports: "Manager-Wise Reports",
+          approvals: "Manager Validation",
+          funds: "Funds & Distribution",
+          submit: "Submit CRM Activity",
+          settings: "Countries, Teams & Activities"
+        };
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      const txtEl = btn.querySelector(".nav-text");
+      if (txtEl && navBtnMap[btn.dataset.view]) txtEl.textContent = navBtnMap[btn.dataset.view];
+    });
+    const roleMap = currentLang === "fr"
+      ? { admin: "Admin", manager: "Manager", rep: "Délégué Médical" }
+      : { admin: "Admin", manager: "Manager", rep: "Medical Rep" };
+    document.querySelectorAll(".role-pill").forEach(btn => {
+      if (roleMap[btn.dataset.role]) btn.textContent = roleMap[btn.dataset.role];
+    });
+    const brandSub = document.querySelector(".brand-text span");
+    if (brandSub) brandSub.textContent = currentLang === "fr" ? "Cameroun A2P · Modèle 4 Pays" : "Cameroon A2P · 4 Countries Model";
+    const mBtn = document.getElementById("mobileMenuBtn");
+    if (mBtn) mBtn.textContent = "Menu";
 
     const roleSwitcher = document.getElementById("roleSwitcher");
     const sel = document.getElementById("actorSelect");
@@ -1929,10 +2484,14 @@ import {
 
     if (authArea) {
       if (activeSess) {
-        authArea.innerHTML = `<span class="auth-chip" title="${escHtml(activeSess.id)}">${escHtml(activeSess.id)} · ${escHtml(activeSess.role || "user")}</span><button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignOut">Sign Out</button>`;
+        const signOutLbl = currentLang === "fr" ? "Déconnexion" : "Sign Out";
+        const roleDisp = currentLang === "fr"
+          ? ({ admin: "Admin", manager: "Manager", rep: "Délégué" }[activeSess.role] || activeSess.role || "utilisateur")
+          : (activeSess.role || "user");
+        authArea.innerHTML = `<span class="auth-chip" title="${escHtml(activeSess.id)}">${escHtml(activeSess.id)} · ${escHtml(roleDisp)}</span><button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignOut">${signOutLbl}</button>`;
         document.getElementById("btnAuthSignOut").onclick = performSignOut;
       } else {
-        authArea.innerHTML = `<button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignIn">Sign In</button>`;
+        authArea.innerHTML = `<button type="button" class="btn btn-secondary btn-sm" id="btnAuthSignIn">${currentLang === "fr" ? "Connexion" : "Sign In"}</button>`;
         document.getElementById("btnAuthSignIn").onclick = openSignInModal;
       }
     }
@@ -1960,7 +2519,14 @@ import {
       }).join("");
     }
 
-    const titles = {
+    const titles = currentLang === "fr" ? {
+      dashboard: ["Tableau de Bord & Synthèse", "Hiérarchie CRM multi-pays : Pays → Équipe → Manager → Délégué Médical"],
+      reports: ["Rapports de Dépenses par Manager", "Allocations, distribution aux délégués et soldes finaux avec export CSV"],
+      approvals: ["Validation Finale Manager", "Vérifiez les activités CRM soumises, factures et photos, approuvez ou rejetez"],
+      funds: ["Fonds Reçus & Distribution", "Suivi des allocations Société → Manager → Délégué et déclarations"],
+      submit: ["Soumettre Activité CRM", "Déduction automatique des Fonds Reçus · Facture et preuve d'activité obligatoires"],
+      settings: ["Pays, Équipes & Liste d'Activités", "Personnalisez vos 4 pays, équipes (10+ par pays), accès et activités CRM"]
+    } : {
       dashboard: ["Dashboard & Fund Summary", "Multi-country CRM expense hierarchy: Country → Team → Manager → Medical Rep"],
       reports: ["Manager-Wise Expense Reports", "Complete allocation, rep distribution, and live final balances with CSV export"],
       approvals: ["Manager Final Validation", "Review submitted CRM activities, verify bill & event photos, approve or reject"],
@@ -1978,16 +2544,22 @@ import {
     const wrap = document.getElementById("toastWrap");
     const el = document.createElement("div");
     el.className = `toast ${type === "error" ? "error" : type === "warn" ? "warn" : ""}`;
-    el.textContent = msg;
+    el.textContent = currentLang === "fr" ? trText(msg) : msg;
     wrap.appendChild(el);
     setTimeout(() => el.remove(), 3400);
   }
 
   // Modal helper
   function openModal(title, bodyHtml, footHtml = "", wide = false) {
-    document.getElementById("modalTitle").textContent = title;
-    document.getElementById("modalBody").innerHTML = bodyHtml;
-    document.getElementById("modalFoot").innerHTML = footHtml;
+    document.getElementById("modalTitle").textContent = currentLang === "fr" ? trText(title) : title;
+    const mb = document.getElementById("modalBody");
+    const mf = document.getElementById("modalFoot");
+    mb.innerHTML = bodyHtml;
+    mf.innerHTML = footHtml;
+    if (currentLang === "fr") {
+      translateDomToFrench(mb);
+      translateDomToFrench(mf);
+    }
     document.getElementById("modalBox").classList.toggle("modal-wide", Boolean(wide));
     document.getElementById("modalBackdrop").classList.add("open");
   }
@@ -2659,6 +3231,11 @@ import {
       `).join("") : `<div class="card empty-state">No CRM activities submitted yet.</div>`}
     `;
     document.getElementById("drawerBackdrop").classList.add("open");
+    if (currentLang === "fr") {
+      translateDomToFrench(document.getElementById("drawerBody"));
+      const ds = document.getElementById("drawerSub");
+      if (ds) ds.textContent = trText(ds.textContent);
+    }
     const drawerClrPeriod = document.getElementById("drawerClearPeriodBtn");
     if (drawerClrPeriod) {
       drawerClrPeriod.onclick = () => {
@@ -3380,7 +3957,7 @@ import {
       "", "", "", ""
     ].map(csvCell).join(","));
 
-    const filename = `pharmacrm_activities_${sanitizeFilename(label)}_${new Date().toISOString().slice(0, 10)}.csv`;
+    const filename = `microlabs_crm_activities_${sanitizeFilename(label)}_${new Date().toISOString().slice(0, 10)}.csv`;
     downloadCsvFile(lines, filename);
     toast(`Exported ${sorted.length} activit${sorted.length === 1 ? "y" : "ies"} to ${filename}`);
   }
@@ -3498,7 +4075,27 @@ import {
                 <div class="kpi"><span>Available Balance</span><strong>${escHtml(fmtMoney(rs.available, refCountry))}</strong></div>` : ""}
       </div>`;
 
-    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escHtml(title)}</title>
+    const isFr = currentLang === "fr";
+    const pTxt = {
+      printBtn: isFr ? "Imprimer / Enregistrer PDF" : "Print / Save PDF",
+      inclPhotos: isFr ? "Inclure les photos de factures et d'activités" : "Include Bill & Activity Photos",
+      tip: isFr ? "Astuce : Activez « Graphiques d'arrière-plan » dans les options d'impression." : "Tip: In print settings, turn on \"Background graphics\" for colored badges.",
+      gen: isFr ? "Généré le" : "Generated",
+      sumTitle: isFr ? "Tableau Récapitulatif des Activités" : "Activity Summary Table",
+      proofTitle: isFr ? "Justificatifs & Photos Détaillés (par Délégué)" : "Detailed Activity Proof & Photos (By Medical Rep)",
+      thDate: isFr ? "Date" : "Date",
+      thId: "ID",
+      thSup: isFr ? "Superviseur" : "Supervisor",
+      thRep: isFr ? "Délégué Médical" : "Medical Rep",
+      thAct: isFr ? "Activité" : "Activity Name",
+      thSt: isFr ? "Médecin / Interlocuteur" : "Doctor / Stakeholder",
+      thNotes: isFr ? "Détails / Notes" : "Details / Notes",
+      thVal: isFr ? "Montant" : "Value",
+      thStatus: isFr ? "Statut" : "Status",
+      footTotal: isFr ? "Total affiché :" : "Total shown:",
+      footAct: isFr ? "activités. Valeur active (Approuvé + En attente) :" : "activities. Active value (Approved + Pending):"
+    };
+    const html = `<!DOCTYPE html><html lang="${currentLang}"><head><meta charset="UTF-8"><title>${escHtml(title)}</title>
       <style>
         * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 22px; font-size: 11.5px; }
@@ -3550,23 +4147,23 @@ import {
     </head><body>
       <div class="tricolor-print"><span style="flex:1;background:#002395;"></span><span style="flex:1;background:#ffffff;border-top:1px solid #d8e1f0;border-bottom:1px solid #d8e1f0;"></span><span style="flex:1;background:#ED2939;"></span></div>
       <div class="toolbar no-print">
-        <button onclick="window.print()" style="padding:7px 14px; background:#002395; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">Print / Save PDF</button>
-        <label><input type="checkbox" id="chkPhotos" checked onchange="document.body.classList.toggle('hide-photos', !this.checked)" /> Include Bill &amp; Activity Photos</label>
-        <span style="color:#64748b; font-size:11px;">Tip: In print settings, turn on "Background graphics" for colored badges.</span>
+        <button onclick="window.print()" style="padding:7px 14px; background:#002395; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">${pTxt.printBtn}</button>
+        <label><input type="checkbox" id="chkPhotos" checked onchange="document.body.classList.toggle('hide-photos', !this.checked)" /> ${pTxt.inclPhotos}</label>
+        <span style="color:#64748b; font-size:11px;">${pTxt.tip}</span>
       </div>
       <h1>${escHtml(title)}</h1>
-      <div class="meta">${escHtml(subtitle || "PharmaCRM Expense Tracker")} · Generated ${escHtml(new Date().toLocaleString())}</div>
+      <div class="meta">${escHtml(subtitle || "Micro Labs CRM")} · ${pTxt.gen} ${escHtml(new Date().toLocaleString())}</div>
       ${kpiHtml}
-      <h2>Activity Summary Table</h2>
+      <h2>${pTxt.sumTitle}</h2>
       <table>
-        <thead><tr><th>Date</th><th>ID</th><th>Supervisor</th><th>Medical Rep</th><th>Activity Name</th><th>Doctor / Stakeholder</th><th>Details / Notes</th><th class="right">Value</th><th>Status</th></tr></thead>
+        <thead><tr><th>${pTxt.thDate}</th><th>${pTxt.thId}</th><th>${pTxt.thSup}</th><th>${pTxt.thRep}</th><th>${pTxt.thAct}</th><th>${pTxt.thSt}</th><th>${pTxt.thNotes}</th><th class="right">${pTxt.thVal}</th><th>${pTxt.thStatus}</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>
       <div class="proof-section">
-        <h2>Detailed Activity Proof &amp; Photos (By Medical Rep)</h2>
+        <h2>${pTxt.proofTitle}</h2>
         ${proofsHtml}
       </div>
-      <div class="foot">PharmaCRM Expense Tracker — Total shown: ${sorted.length} activities. Active value (Approved + Pending): <strong>${escHtml(fmtMoney(approvedSum + pendingSum, refCountry))}</strong>.</div>
+      <div class="foot">Micro Labs CRM — ${pTxt.footTotal} ${sorted.length} ${pTxt.footAct} <strong>${escHtml(fmtMoney(approvedSum + pendingSum, refCountry))}</strong>.</div>
       <script>
         (function() {
           function waitForImages() {
@@ -3616,7 +4213,7 @@ import {
           .map(csvCell).join(","));
       });
     });
-    downloadCsvFile(lines, `pharmacrm_manager_summary${periodFileSuffix()}_${new Date().toISOString().slice(0, 10)}.csv`);
+    downloadCsvFile(lines, `microlabs_crm_manager_summary${periodFileSuffix()}_${new Date().toISOString().slice(0, 10)}.csv`);
     toast(`Manager Summary CSV exported (${pLabel}).`);
   }
 
@@ -4115,13 +4712,19 @@ import {
       document.getElementById("balAvl").textContent = fmtMoney(rstat.available, r.countryId);
       document.getElementById("valMgrName").textContent = getManager(r.managerId)?.name || "";
       if (!amt) {
-        hint.textContent = "Enter amount to preview remaining balance after auto-deduction.";
+        hint.textContent = currentLang === "fr"
+          ? "Saisissez le montant pour voir le solde restant après déduction."
+          : "Enter amount to preview remaining balance after auto-deduction.";
         hint.style.color = "";
       } else if (after < 0) {
-        hint.innerHTML = `⚠ Exceeds available balance! New balance would be <strong>${fmtMoney(after, r.countryId)}</strong>.`;
+        hint.innerHTML = currentLang === "fr"
+          ? `⚠ Dépasse le solde disponible ! Nouveau solde : <strong>${fmtMoney(after, r.countryId)}</strong>.`
+          : `⚠ Exceeds available balance! New balance would be <strong>${fmtMoney(after, r.countryId)}</strong>.`;
         hint.style.color = "var(--rose)";
       } else {
-        hint.innerHTML = `Auto-deduct preview: New available balance = <strong>${fmtMoney(after, r.countryId)}</strong>`;
+        hint.innerHTML = currentLang === "fr"
+          ? `Aperçu déduction : Nouveau solde disponible = <strong>${fmtMoney(after, r.countryId)}</strong>`
+          : `Auto-deduct preview: New available balance = <strong>${fmtMoney(after, r.countryId)}</strong>`;
         hint.style.color = "var(--emerald)";
       }
     }
@@ -4178,6 +4781,10 @@ import {
           if (f) openProofPreview(f, f.name);
         };
       });
+      if (currentLang === "fr") {
+        translateDomToFrench(document.getElementById("billBox"));
+        translateDomToFrench(document.getElementById("actBox"));
+      }
     };
     renderDraftUploadBoxes();
 
@@ -4870,8 +5477,8 @@ import {
         const res = await sendViaEmailJs({
           to_email: testTo,
           to_name: "Approver (Test)",
-          subject: "[PharmaCRM Test] Automatic Manager Email Working!",
-          message: `Hello,\n\nThis is a live test from PharmaCRM Expense Tracker.\nAutomatic approval emails to managers are working!\n\nApp URL: ${getLiveAppUrl()}`,
+          subject: "[Micro Labs CRM Test] Automatic Manager Email Working!",
+          message: `Hello,\n\nThis is a live test from Micro Labs CRM.\nAutomatic approval emails to managers are working!\n\nApp URL: ${getLiveAppUrl()}`,
           activity_id: "TEST-001",
           activity_name: "Test Notification",
           activity_date: new Date().toISOString().slice(0, 10),
@@ -5101,6 +5708,7 @@ import {
           };
         };
       });
+      if (currentLang === "fr") translateDomToFrench(repManageTbody);
     }
 
     renderRepManageRows();
@@ -5598,7 +6206,7 @@ import {
           }
 
           await persistOrgConfig();
-          const fname = `pharmacrm_logins_${today}.csv`;
+          const fname = `microlabs_crm_logins_${today}.csv`;
           downloadCsvFile(csvLines, fname);
           blProgress.textContent = `Done! Created ${candidates.length} login(s).`;
           toast(`Created ${candidates.length} login(s) and downloaded ${fname}`);
@@ -5752,6 +6360,7 @@ import {
           };
         };
       });
+      if (currentLang === "fr") translateDomToFrench(appLoginsTbody);
     };
     renderLoginsTable();
     if (loginSearch) loginSearch.oninput = renderLoginsTable;
@@ -5825,8 +6434,14 @@ import {
       container.innerHTML = `
         <div class="card" style="max-width:440px; margin:40px auto;">
           <div class="card-body" style="padding:28px 24px;">
+            <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
+              <div class="lang-switcher">
+                <button type="button" class="lang-pill ${currentLang === "en" ? "active" : ""}" data-gate-lang="en">EN</button>
+                <button type="button" class="lang-pill ${currentLang === "fr" ? "active" : ""}" data-gate-lang="fr">FR</button>
+              </div>
+            </div>
             <div style="text-align:center; margin-bottom:18px;">
-              <div class="brand-icon" style="margin:0 auto 12px; width:48px; height:48px; font-size:20px;">Px</div>
+              <div class="brand-icon" style="margin:0 auto 12px; width:48px; height:48px; font-size:20px;">Mx</div>
               <h2 style="margin:0 0 6px;">Sign In</h2>
               <p class="small muted" style="margin:0;">Enter your assigned Login ID and Password.</p>
             </div>
@@ -5848,6 +6463,10 @@ import {
             <p class="small muted" style="margin:14px 0 0; text-align:center;">Forgot password? Contact your Admin to reset it.</p>
           </div>
         </div>`;
+      container.querySelectorAll("[data-gate-lang]").forEach(btn => {
+        btn.onclick = () => setLanguage(btn.dataset.gateLang);
+      });
+      if (currentLang === "fr") translateDomToFrench(container);
       bindPasswordToggle("btnToggleGatePass", "gatePass");
       document.getElementById("formInlineSignIn").onsubmit = async e => {
         e.preventDefault();
@@ -5857,16 +6476,16 @@ import {
         const btn = document.getElementById("btnGateSignIn");
         errEl.style.display = "none";
         btn.disabled = true;
-        btn.textContent = "Signing in…";
+        btn.textContent = currentLang === "fr" ? "Connexion…" : "Signing in…";
         try {
           const who = await performSignIn(idVal, pwVal);
           toast(`Signed in as ${who}`);
         } catch (err) {
-          errEl.textContent = err?.message || "Sign-in failed.";
+          errEl.textContent = trText(err?.message || "Sign-in failed.");
           errEl.style.display = "block";
         } finally {
           btn.disabled = false;
-          btn.textContent = "Sign In";
+          btn.textContent = currentLang === "fr" ? "Connexion" : "Sign In";
         }
       };
       return;
@@ -5881,6 +6500,7 @@ import {
           </div>
         </div>`;
       document.getElementById("btnGateSignOut").onclick = performSignOut;
+      if (currentLang === "fr") translateDomToFrench(container);
       return;
     }
     if (ui.view === "dashboard") renderDashboard(container);
@@ -5889,9 +6509,13 @@ import {
     else if (ui.view === "funds") renderFunds(container);
     else if (ui.view === "submit") renderSubmit(container);
     else if (ui.view === "settings") renderSettings(container);
+    if (currentLang === "fr") translateDomToFrench(container);
   }
 
   // Global Event Wiring
+  document.querySelectorAll(".lang-pill").forEach(btn => {
+    if (btn.dataset.lang) btn.onclick = () => setLanguage(btn.dataset.lang);
+  });
   document.querySelectorAll(".nav-btn").forEach(btn => {
     btn.onclick = () => {
       ui.view = btn.dataset.view;
