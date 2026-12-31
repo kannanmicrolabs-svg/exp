@@ -463,6 +463,18 @@
     padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 7px; background: var(--surface-2);
   }
   .activity-item strong { font-size: 13px; }
+  .approval-chain-strip {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0;
+  }
+  .chain-step {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px;
+    font-size: 10.5px; font-weight: 700; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text-muted);
+  }
+  .chain-step.done { background: #eef3fc; color: #002395; border-color: #b8ccf4; }
+  .chain-step.current { background: #fef2f3; color: #c8102e; border-color: #f8c6cb; }
+  .chain-step.rejected { background: #c8102e; color: #ffffff; border-color: #c8102e; }
+  .chain-arrow { font-size: 10px; color: var(--text-subtle); }
 
   /* Modals & Drawer */
   .modal-backdrop {
@@ -713,6 +725,8 @@
         <div class="role-switcher" id="roleSwitcher" title="Switch perspective to test Admin, Finance, Manager, or Medical Rep flows">
           <button class="role-pill active" data-role="admin">Admin</button>
           <button class="role-pill" data-role="finance">Finance</button>
+          <button class="role-pill" data-role="l3" style="display:none;">L3 Head</button>
+          <button class="role-pill" data-role="l2" style="display:none;">L2 Mgr</button>
           <button class="role-pill" data-role="manager">Manager</button>
           <button class="role-pill" data-role="rep">Medical Rep</button>
         </div>
@@ -1434,7 +1448,19 @@ import {
     "Hide Filters": "Masquer les Filtres",
     "Open Chrome menu (⋮) → tap Add to Home screen → tap Install.": "Ouvrez le menu Chrome (⋮) → appuyez sur Ajouter à l'écran d'accueil → Installer.",
     "Session will auto-close in 1 minute due to inactivity. Tap anywhere to stay signed in.": "Fermeture automatique dans 1 minute pour inactivité. Touchez l'écran pour rester connecté.",
-    "Session closed automatically after 10 minutes of inactivity. Please sign in again.": "Session fermée automatiquement après 10 minutes d'inactivité. Veuillez vous reconnecter."
+    "Session closed automatically after 10 minutes of inactivity. Please sign in again.": "Session fermée automatiquement après 10 minutes d'inactivité. Veuillez vous reconnecter.",
+    "Approval Hierarchy & Multi-Line Rules (1 / 2 / 3 Lines)": "Hiérarchie d'Approbation & Règles Multi-Niveaux (1 / 2 / 3 Lignes)",
+    "Default Approval Lines": "Niveaux d'Approbation par Défaut",
+    "1 Line": "1 Ligne",
+    "2 Lines": "2 Lignes",
+    "3 Lines": "3 Lignes",
+    "Line 2 Approver (L2)": "Approbateur Ligne 2 (L2)",
+    "Line 3 Approver (L3)": "Approbateur Ligne 3 (L3)",
+    "Senior Approvers (Line 2 & Line 3)": "Approbateurs Seniors (Ligne 2 & Ligne 3)",
+    "Custom Conditional Approval Rules": "Règles d'Approbation Conditionnelles",
+    "Save Hierarchy Settings": "Enregistrer la Hiérarchie",
+    "Approval Chain": "Chaîne d'Approbation",
+    "Approval Route:": "Circuit d'Approbation :"
   };
 
   const FR_PATTERNS = [
@@ -1819,6 +1845,12 @@ import {
   function suggestLoginId(role, person) {
     if (role === "admin") return "admin";
     if (role === "finance") return "FINANCE";
+    if (role === "l2" || role === "l3") {
+      const prefix = role === "l3" ? "L3_" : "L2_";
+      const raw = person?.name || role.toUpperCase();
+      return (prefix + String(raw).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase().replace(/[^A-Z0-9._-]+/g, "")).slice(0, 24);
+    }
     const raw = role === "manager" ? (person?.empId || person?.name || "MGR") : (person?.code || person?.name || "REP");
     return String(raw).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .toUpperCase().replace(/[^A-Z0-9._-]+/g, "").slice(0, 24) || (role === "manager" ? "MGR" : "REP");
@@ -1826,7 +1858,7 @@ import {
 
   function buildShareCredentialText({ name, role, loginId, password }) {
     if (currentLang === "fr") {
-      const roleLabelFr = role === "admin" ? "Admin" : role === "finance" ? "Équipe Finance" : role === "manager" ? "Manager" : "Délégué Médical";
+      const roleLabelFr = role === "admin" ? "Admin" : role === "finance" ? "Équipe Finance" : role === "l3" ? "Approbateur L3" : role === "l2" ? "Approbateur L2" : role === "manager" ? "Manager" : "Délégué Médical";
       return [
         `Micro Labs CRM — Identifiants de connexion`,
         `Nom : ${name || loginId} (${roleLabelFr})`,
@@ -1836,7 +1868,7 @@ import {
         `Note : Seul l'Admin peut réinitialiser votre mot de passe.`
       ].join("\n");
     }
-    const roleLabel = role === "admin" ? "Admin" : role === "finance" ? "Finance Team" : role === "manager" ? "Manager" : "Medical Rep";
+    const roleLabel = role === "admin" ? "Admin" : role === "finance" ? "Finance Team" : role === "l3" ? "Line 3 Approver (L3)" : role === "l2" ? "Line 2 Approver (L2)" : role === "manager" ? "Manager" : "Medical Rep";
     return [
       `Micro Labs CRM — Login Details`,
       `Name: ${name || loginId} (${roleLabel})`,
@@ -1971,6 +2003,30 @@ import {
   }
   function escHtml(s) {
     return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  const DEFAULT_APPROVAL_CONFIG = {
+    defaultLines: 1,
+    l1Label: "Line 1 — Supervisor / Manager",
+    l2Label: "Line 2 — Regional Manager",
+    l3Label: "Line 3 — Country / Business Head",
+    requireFinanceAudit: true,
+    teamOverrides: {},
+    rules: []
+  };
+
+  function normalizeApprovalConfig(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const dl = Number(src.defaultLines);
+    return {
+      defaultLines: (dl === 2 || dl === 3) ? dl : 1,
+      l1Label: String(src.l1Label || DEFAULT_APPROVAL_CONFIG.l1Label).trim() || DEFAULT_APPROVAL_CONFIG.l1Label,
+      l2Label: String(src.l2Label || DEFAULT_APPROVAL_CONFIG.l2Label).trim() || DEFAULT_APPROVAL_CONFIG.l2Label,
+      l3Label: String(src.l3Label || DEFAULT_APPROVAL_CONFIG.l3Label).trim() || DEFAULT_APPROVAL_CONFIG.l3Label,
+      requireFinanceAudit: src.requireFinanceAudit !== false,
+      teamOverrides: (src.teamOverrides && typeof src.teamOverrides === "object") ? src.teamOverrides : {},
+      rules: Array.isArray(src.rules) ? src.rules : []
+    };
   }
 
   function buildSeedState() {
@@ -2282,6 +2338,8 @@ import {
       userRoles: {},
       appLogins: {},
       profiles: {},
+      approvers: [],
+      approvalConfig: normalizeApprovalConfig(DEFAULT_APPROVAL_CONFIG),
       adminRecoveryEmail: "",
       requireAuth: true,
       emailjs: { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true },
@@ -2301,6 +2359,8 @@ import {
     if (!s.userRoles || typeof s.userRoles !== "object") s.userRoles = {};
     if (!s.appLogins || typeof s.appLogins !== "object") s.appLogins = {};
     if (!s.profiles || typeof s.profiles !== "object") s.profiles = {};
+    if (!Array.isArray(s.approvers)) s.approvers = [];
+    s.approvalConfig = normalizeApprovalConfig(s.approvalConfig);
     if (typeof s.adminRecoveryEmail !== "string") s.adminRecoveryEmail = "";
     if (typeof s.requireAuth !== "boolean") s.requireAuth = true;
     if (!s.emailjs || typeof s.emailjs !== "object") {
@@ -2438,6 +2498,8 @@ import {
       products: Array.isArray(s.products) ? s.products : [],
       userRoles: s.userRoles || {},
       appLogins: s.appLogins || {},
+      approvers: Array.isArray(s.approvers) ? s.approvers : [],
+      approvalConfig: normalizeApprovalConfig(s.approvalConfig),
       adminRecoveryEmail: String(s.adminRecoveryEmail || "").trim().toLowerCase(),
       requireAuth: Boolean(s.requireAuth),
       emailjs: s.emailjs || { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true }
@@ -2484,6 +2546,8 @@ import {
     if (Array.isArray(d.products)) state.products = d.products;
     if (d.userRoles && typeof d.userRoles === "object") state.userRoles = d.userRoles;
     if (d.appLogins && typeof d.appLogins === "object") state.appLogins = d.appLogins;
+    if (Array.isArray(d.approvers)) state.approvers = d.approvers;
+    if (d.approvalConfig && typeof d.approvalConfig === "object") state.approvalConfig = normalizeApprovalConfig(d.approvalConfig);
     if (typeof d.adminRecoveryEmail === "string") state.adminRecoveryEmail = d.adminRecoveryEmail.trim().toLowerCase();
     if (typeof d.requireAuth === "boolean") state.requireAuth = d.requireAuth;
     if (d.emailjs && typeof d.emailjs === "object") {
@@ -3159,6 +3223,8 @@ import {
     fresh.userRoles = state.userRoles || {};
     fresh.appLogins = state.appLogins || {};
     fresh.profiles = state.profiles || {};
+    fresh.approvers = Array.isArray(state.approvers) ? state.approvers : [];
+    fresh.approvalConfig = normalizeApprovalConfig(state.approvalConfig);
     fresh.adminRecoveryEmail = state.adminRecoveryEmail || "";
     fresh.specialties = Array.isArray(state.specialties) ? state.specialties : [];
     fresh.stakeholderTypes = (state.stakeholderTypes && state.stakeholderTypes.length) ? state.stakeholderTypes : [...DEFAULT_STAKEHOLDER_TYPES];
@@ -3198,7 +3264,7 @@ import {
   }
 
   function confirmAndDeleteActivity(actId, opts = {}) {
-    if (ui.role === "rep" || ui.role === "finance") {
+    if (ui.role !== "admin" && ui.role !== "manager") {
       return toast("Only Admin or Manager can delete activities.", "warn");
     }
     const a = state.activities.find(x => x.id === actId);
@@ -3530,6 +3596,12 @@ import {
       if (ui.role === "finance") {
         ui.view = "approvals";
         ui.approvalTab = "finance_pending";
+      } else if (ui.role === "l2") {
+        ui.view = "approvals";
+        ui.approvalTab = "pending_l2";
+      } else if (ui.role === "l3") {
+        ui.view = "approvals";
+        ui.approvalTab = "pending_l3";
       }
       render();
       return entry.loginId || cleanId;
@@ -3567,6 +3639,11 @@ import {
           ui.approvalTab = "finance_pending";
         } else if (ui.view === "dashboard" && ui.approvalTab === "pending") {
           ui.approvalTab = "finance_pending";
+        }
+      } else if (ui.role === "l2" || ui.role === "l3") {
+        if (ui.view === "settings" || ui.view === "submit") {
+          ui.view = "approvals";
+          ui.approvalTab = ui.role === "l2" ? "pending_l2" : "pending_l3";
         }
       } else if (ui.role === "manager") {
         if (ui.chartLevel === "country") ui.chartLevel = "rep";
@@ -3747,6 +3824,138 @@ import {
   const getTeam = id => state.teams.find(t => t.id === id);
   const getManager = id => state.managers.find(m => m.id === id);
   const getRep = id => state.reps.find(r => r.id === id);
+  const getApprover = id => (state.approvers || []).find(ap => ap.id === id);
+  const getApprovalCfg = () => normalizeApprovalConfig(state.approvalConfig);
+
+  function getTeamHierarchy(teamId) {
+    const team = getTeam(teamId);
+    const l1Manager = team ? getManager(team.managerId) : null;
+    const cfg = getApprovalCfg();
+    const override = (cfg.teamOverrides && cfg.teamOverrides[teamId]) || {};
+    const ovLines = Number(override.lines);
+    const effectiveDefaultLines = (ovLines === 1 || ovLines === 2 || ovLines === 3) ? ovLines : cfg.defaultLines;
+    return {
+      team,
+      l1Manager,
+      override,
+      effectiveDefaultLines,
+      l2Approver: override.l2ApproverId ? getApprover(override.l2ApproverId) : null,
+      l3Approver: override.l3ApproverId ? getApprover(override.l3ApproverId) : null
+    };
+  }
+
+  function resolveApprovalChainForActivity(actLike) {
+    const cfg = getApprovalCfg();
+    const teamOv = (cfg.teamOverrides && actLike?.teamId && cfg.teamOverrides[actLike.teamId]) || {};
+    const ovLines = Number(teamOv.lines);
+    let requiredLines = (ovLines === 1 || ovLines === 2 || ovLines === 3) ? ovLines : cfg.defaultLines;
+    let l2ApproverId = teamOv.l2ApproverId || "";
+    let l3ApproverId = teamOv.l3ApproverId || "";
+    let ruleName = "";
+
+    const amt = Number(actLike?.amount || 0);
+    for (const rule of (cfg.rules || [])) {
+      if (!rule) continue;
+      if (rule.countryId && rule.countryId !== "all" && rule.countryId !== actLike?.countryId) continue;
+      if (rule.teamId && rule.teamId !== "all" && rule.teamId !== actLike?.teamId) continue;
+      if (rule.activityType && rule.activityType !== "all" && rule.activityType !== actLike?.activityType) continue;
+      if (amt < Number(rule.minAmount || 0)) continue;
+      const rl = Number(rule.lines);
+      if (rl === 1 || rl === 2 || rl === 3) requiredLines = rl;
+      if (rule.l2ApproverId) l2ApproverId = rule.l2ApproverId;
+      if (rule.l3ApproverId) l3ApproverId = rule.l3ApproverId;
+      ruleName = rule.name || `${requiredLines}-Line Rule`;
+      break;
+    }
+
+    if (requiredLines < 2) l2ApproverId = "";
+    if (requiredLines < 3) l3ApproverId = "";
+    return { requiredLines, l1ManagerId: actLike?.managerId || "", l2ApproverId, l3ApproverId, ruleName };
+  }
+
+  function getActivityApprovalState(a) {
+    const rl = Number(a?.requiredLines);
+    const requiredLines = (rl === 1 || rl === 2 || rl === 3) ? rl : 1;
+    const rawLv = Number(a?.currentApprovalLevel || 1);
+    const currentLevel = a?.status === "pending"
+      ? Math.min(requiredLines, Math.max(1, Number.isFinite(rawLv) ? rawLv : 1))
+      : requiredLines;
+    return {
+      requiredLines,
+      currentLevel,
+      l2Id: a?.l2ApproverId || "",
+      l3Id: a?.l3ApproverId || "",
+      history: Array.isArray(a?.approvalHistory) ? a.approvalHistory : []
+    };
+  }
+
+  function approverCanActOnActivity(a, role = ui.role, actorId = ui.actorId) {
+    if (!a || a.status !== "pending") return { canApprove: false, level: 0, nextLabel: "" };
+    const st = getActivityApprovalState(a);
+    const lv = st.currentLevel;
+    const nextLabel = lv < st.requiredLines ? `L${lv + 1}` : (getApprovalCfg().requireFinanceAudit ? "Finance" : "Final");
+    if (role === "admin") return { canApprove: true, level: lv, nextLabel };
+    if (lv === 1 && role === "manager" && (!actorId || a.managerId === actorId)) {
+      return { canApprove: true, level: 1, nextLabel };
+    }
+    if (lv === 2 && role === "l2") {
+      if (!st.l2Id || st.l2Id === actorId) {
+        const ap = getApprover(actorId);
+        if (!st.l2Id && ap && ap.countryId && ap.countryId !== "all" && ap.countryId !== a.countryId) {
+          return { canApprove: false, level: 2, nextLabel };
+        }
+        return { canApprove: true, level: 2, nextLabel };
+      }
+    }
+    if (lv === 3 && role === "l3") {
+      if (!st.l3Id || st.l3Id === actorId) {
+        const ap = getApprover(actorId);
+        if (!st.l3Id && ap && ap.countryId && ap.countryId !== "all" && ap.countryId !== a.countryId) {
+          return { canApprove: false, level: 3, nextLabel };
+        }
+        return { canApprove: true, level: 3, nextLabel };
+      }
+    }
+    return { canApprove: false, level: lv, nextLabel };
+  }
+
+  function isTeamInApproverScope(team, role, actorId) {
+    if (!actorId) return true;
+    const cfg = getApprovalCfg();
+    const ov = (cfg.teamOverrides && cfg.teamOverrides[team.id]) || {};
+    if (role === "l2" && ov.l2ApproverId === actorId) return true;
+    if (role === "l3" && ov.l3ApproverId === actorId) return true;
+    const ap = getApprover(actorId);
+    const hasExplicit = Object.values(cfg.teamOverrides || {}).some(x => x && (role === "l2" ? x.l2ApproverId === actorId : x.l3ApproverId === actorId));
+    if (hasExplicit) return false;
+    if (!ap || !ap.countryId || ap.countryId === "all") return true;
+    return team.countryId === ap.countryId;
+  }
+
+  function renderApprovalChainStripHtml(a) {
+    const st = getActivityApprovalState(a);
+    const cfg = getApprovalCfg();
+    const rejEntry = st.history.find(h => h && h.action === "rejected");
+    const steps = [];
+    for (let lv = 1; lv <= st.requiredLines; lv++) {
+      const doneEntry = st.history.find(h => h && h.action === "approved" && Number(h.level) === lv);
+      let cls = "";
+      let icon = "○";
+      if (a.status === "approved" || doneEntry) { cls = "done"; icon = "✓"; }
+      else if (a.status === "rejected" && ((rejEntry && Number(rejEntry.level) === lv) || (!rejEntry && !a.financeStatus && lv === st.currentLevel))) { cls = "rejected"; icon = "✕"; }
+      else if (a.status === "pending" && lv === st.currentLevel) { cls = "current"; icon = "●"; }
+      steps.push(`<span class="chain-step ${cls}">${icon} L${lv}</span>`);
+    }
+    if (cfg.requireFinanceAudit || a.financeStatus) {
+      let cls = "";
+      let icon = "○";
+      if (a.status === "approved" && a.financeStatus === "verified") { cls = "done"; icon = "✓"; }
+      else if (a.status === "approved") { cls = "current"; icon = "●"; }
+      else if (a.status === "rejected" && a.financeStatus === "rejected") { cls = "rejected"; icon = "✕"; }
+      steps.push(`<span class="chain-step ${cls}">${icon} Finance</span>`);
+    }
+    return `<div class="approval-chain-strip" title="${escHtml(st.requiredLines + "-Line Approval")}">${steps.join(`<span class="chain-arrow">→</span>`)}${a.approvalRuleName ? ` <span class="badge badge-slate">${escHtml(a.approvalRuleName)}</span>` : ""}</div>`;
+  }
 
   function fmtMoney(amount, countryId) {
     const c = countryId && countryId !== "all" ? getCountry(countryId) : state.countries[0];
@@ -3977,6 +4186,16 @@ import {
         reps = reps.filter(r => r.managerId === m.id);
         activities = activities.filter(a => a.managerId === m.id);
       }
+    } else if ((ui.role === "l2" || ui.role === "l3") && ui.actorId) {
+      const scopedTeamIds = new Set(teams.filter(t => isTeamInApproverScope(t, ui.role, ui.actorId)).map(t => t.id));
+      teams = teams.filter(t => scopedTeamIds.has(t.id));
+      managers = managers.filter(m => scopedTeamIds.has(m.teamId));
+      reps = reps.filter(r => scopedTeamIds.has(r.teamId));
+      activities = activities.filter(a =>
+        scopedTeamIds.has(a.teamId) ||
+        (ui.role === "l2" && a.l2ApproverId === ui.actorId) ||
+        (ui.role === "l3" && a.l3ApproverId === ui.actorId)
+      );
     } else if (ui.role === "rep" && ui.actorId) {
       const r = getRep(ui.actorId);
       if (r) {
@@ -4035,7 +4254,10 @@ import {
       if (ui.role === "finance") return a.status === "approved" && a.financeStatus !== "verified";
       if (ui.role === "admin") return a.status === "pending" || (a.status === "approved" && a.financeStatus !== "verified");
       if (a.status !== "pending") return false;
-      if (ui.role === "manager" && ui.actorId) return a.managerId === ui.actorId;
+      const st = getActivityApprovalState(a);
+      if (ui.role === "l2") return st.currentLevel === 2 && approverCanActOnActivity(a, "l2", ui.actorId).canApprove;
+      if (ui.role === "l3") return st.currentLevel === 3 && approverCanActOnActivity(a, "l3", ui.actorId).canApprove;
+      if (ui.role === "manager" && ui.actorId) return st.currentLevel === 1 && a.managerId === ui.actorId;
       if (ui.role === "rep" && ui.actorId) return a.repId === ui.actorId;
       return true;
     }).length;
@@ -4054,6 +4276,8 @@ import {
       const mobAllowMap = {
         rep: ["dashboard", "submit", "approvals", "funds"],
         manager: ["dashboard", "submit", "approvals", "reports"],
+        l2: ["dashboard", "approvals", "reports", "profile"],
+        l3: ["dashboard", "approvals", "reports", "profile"],
         finance: ["dashboard", "approvals", "reports", "profile"],
         admin: ["dashboard", "submit", "approvals", "funds"]
       };
@@ -4136,6 +4360,7 @@ import {
 
     if (roleLocked) {
       if (ui.role === "finance" && !["approvals", "dashboard", "reports", "profile"].includes(ui.view)) ui.view = "approvals";
+      if ((ui.role === "l2" || ui.role === "l3") && (ui.view === "settings" || ui.view === "submit")) ui.view = "approvals";
       if (ui.role === "manager" && ui.view === "settings") ui.view = "reports";
       if (ui.role === "rep" && (ui.view === "reports" || ui.view === "settings")) ui.view = "submit";
     }
@@ -4144,21 +4369,27 @@ import {
       const v = btn.dataset.view;
       let show = true;
       if (roleLocked && ui.role === "finance" && ["funds", "submit", "settings"].includes(v)) show = false;
+      if (roleLocked && (ui.role === "l2" || ui.role === "l3") && (v === "settings" || v === "submit")) show = false;
       if (roleLocked && ui.role === "manager" && v === "settings") show = false;
       if (roleLocked && ui.role === "rep" && (v === "reports" || v === "settings")) show = false;
       btn.style.display = show ? "flex" : "none";
       btn.classList.toggle("active", v === ui.view);
     });
+    const hasL2 = (state.approvers || []).some(ap => ap.level === 2);
+    const hasL3 = (state.approvers || []).some(ap => ap.level === 3);
     document.querySelectorAll(".role-pill").forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.role === ui.role);
+      const r = btn.dataset.role;
+      if (r === "l2") btn.style.display = hasL2 ? "inline-flex" : "none";
+      if (r === "l3") btn.style.display = hasL3 ? "inline-flex" : "none";
+      btn.classList.toggle("active", r === ui.role);
     });
 
     if (authArea) {
       if (activeSess) {
         const signOutLbl = currentLang === "fr" ? "Déconnexion" : "Sign Out";
         const roleDisp = currentLang === "fr"
-          ? ({ admin: "Admin", finance: "Équipe Finance", manager: "Manager", rep: "Délégué" }[activeSess.role] || activeSess.role || "utilisateur")
-          : ({ admin: "admin", finance: "Finance", manager: "manager", rep: "rep" }[activeSess.role] || activeSess.role || "user");
+          ? ({ admin: "Admin", finance: "Équipe Finance", l3: "Approb. L3", l2: "Approb. L2", manager: "Manager", rep: "Délégué" }[activeSess.role] || activeSess.role || "utilisateur")
+          : ({ admin: "admin", finance: "Finance", l3: "L3", l2: "L2", manager: "manager", rep: "rep" }[activeSess.role] || activeSess.role || "user");
         const profKey = String(activeSess.id || "").toLowerCase();
         const prof = state.profiles?.[profKey] || null;
         const avHtml = prof?.photo ? `<img class="auth-avatar" src="${escHtml(prof.photo)}" alt="" />` : "";
@@ -4177,6 +4408,13 @@ import {
 
     if (ui.role === "admin" || ui.role === "finance") {
       sel.style.display = "none";
+    } else if (ui.role === "l2" || ui.role === "l3") {
+      const lvNum = ui.role === "l3" ? 3 : 2;
+      const aps = (state.approvers || []).filter(ap => Number(ap.level) === lvNum);
+      sel.style.display = aps.length ? "inline-block" : "none";
+      sel.disabled = roleLocked;
+      if (!ui.actorId || !aps.some(ap => ap.id === ui.actorId)) ui.actorId = aps[0]?.id || null;
+      sel.innerHTML = aps.map(ap => `<option value="${ap.id}" ${ap.id === ui.actorId ? "selected" : ""}>${escHtml(ap.name)} (L${lvNum}${ap.designation ? " · " + escHtml(ap.designation) : ""})</option>`).join("");
     } else if (ui.role === "manager") {
       sel.style.display = "inline-block";
       sel.disabled = roleLocked;
@@ -4814,6 +5052,7 @@ import {
         <div><div class="dm-label">Stakeholder (${escHtml(a.stakeholderType)})</div><div class="dm-val">${escHtml(a.stakeholderName || "")}</div></div>
         <div><div class="dm-label">Drs / Participants</div><div class="dm-val num">${escHtml(String(a.participantsCount || (Array.isArray(a.doctors) ? a.doctors.length : "") || "—"))}</div></div>
         <div><div class="dm-label">Validation</div><div class="dm-val">${a.status === "pending" ? "Pending Manager Approval" : `${escHtml(a.reviewedBy || m?.name || "")} (${escHtml(a.reviewedAt || "")})`}</div></div>
+        <div style="grid-column: 1 / -1;"><div class="dm-label">Approval Chain</div><div class="dm-val">${renderApprovalChainStripHtml(a)}${(() => { const st = getActivityApprovalState(a); return st.history.length ? `<div class="small muted" style="margin-top:4px;">${st.history.map(h => `L${h.level} ${escHtml(h.action)} by ${escHtml(h.by)} (${escHtml(h.at)})`).join(" · ")}</div>` : ""; })()}</div></div>
         <div style="grid-column: 1 / -1;"><div class="dm-label">Finance Bill Audit</div><div class="dm-val">${a.status === "approved" && a.financeStatus === "verified" ? `Finance Verified by ${escHtml(a.financeBy || "Finance Team")} on ${escHtml(a.financeAt || "")} (Bill: ${fmtMoney(a.financeVerifiedAmount ?? a.amount, a.countryId)})${a.financeNote ? " · " + escHtml(a.financeNote) : ""}` : a.status === "approved" ? "Pending Finance Audit" : a.financeStatus === "rejected" ? `Finance Rejected by ${escHtml(a.financeBy || "Finance Team")} on ${escHtml(a.financeAt || "")}` : "Awaiting Manager Approval"}</div></div>
         <div style="grid-column: 1 / -1;"><div class="dm-label">Details / Notes</div><div class="dm-val" style="font-weight:500;">${escHtml(a.notes || "—")}</div></div>
       </div>
@@ -4868,9 +5107,11 @@ import {
     `;
 
     const canDelSa = ui.role === "admin" || ui.role === "manager";
+    const saActPerm = approverCanActOnActivity(a);
     const canFinSa = (ui.role === "admin" || ui.role === "finance") && a.status === "approved" && a.financeStatus !== "verified";
     const footHtml = `
       ${canDelSa ? `<button class="btn btn-rose" id="btnSaDeleteAct" style="margin-right:auto;">Delete Activity</button>` : `<span style="margin-right:auto;"></span>`}
+      ${saActPerm.canApprove ? `<button class="btn btn-rose" id="btnSaLineReject">Reject (L${saActPerm.level})</button><button class="btn btn-emerald" id="btnSaLineApprove">✓ Approve L${saActPerm.level} → ${saActPerm.nextLabel}</button>` : ""}
       ${canFinSa ? `<button class="btn btn-rose" id="btnSaFinReject">Reject — Bill Mismatch</button><button class="btn btn-emerald" id="btnSaFinVerify">✓ Verify Bill (Matches)</button>` : ""}
       <button class="btn btn-primary" id="btnSaEmailMgr">✉ Email Manager</button>
       <button class="btn btn-secondary" id="btnSaPrintOne">Print This Activity (with Photos)</button>
@@ -4882,6 +5123,10 @@ import {
     openModal(`${actLabel} — ${r?.name || ""}`, bodyHtml, footHtml, true);
     const delSaBtn = document.getElementById("btnSaDeleteAct");
     if (delSaBtn) delSaBtn.onclick = () => confirmAndDeleteActivity(a.id);
+    const saAppBtn = document.getElementById("btnSaLineApprove");
+    if (saAppBtn) saAppBtn.onclick = async () => { await performLineApprove(a); closeModal(); };
+    const saRejBtn = document.getElementById("btnSaLineReject");
+    if (saRejBtn) saRejBtn.onclick = () => openLineRejectModal(a);
     const finVerBtn = document.getElementById("btnSaFinVerify");
     if (finVerBtn) finVerBtn.onclick = () => openFinanceVerifyModal(a);
     const finRejBtn = document.getElementById("btnSaFinReject");
@@ -5725,7 +5970,7 @@ import {
       "Business Support Products", "Total Current Units", "Total Expected Units",
       ...(includeBizEur ? ["Current Value (EUR)", "Expected Value (EUR)", "Incremental Value (EUR)"] : []),
       "Amount / Value",
-      "Details / Notes", "Status", "Reviewed By", "Reviewed Date",
+      "Details / Notes", "Status", "Approval Lines", "Approval Trail", "Reviewed By", "Reviewed Date",
       "Finance Status", "Finance Verified Amount", "Finance Verified By", "Finance Audit Note", "Rejection Reason",
       "Bill Photo", "Activity Photo", "Rep Funds Received", "Rep Available Balance"
     ];
@@ -5770,6 +6015,8 @@ import {
         Number(a.amount || 0),
         a.notes || "",
         String(a.status || "").toUpperCase(),
+        `${getActivityApprovalState(a).requiredLines}-Line`,
+        getActivityApprovalState(a).history.map(h => `L${h.level} ${h.action} by ${h.by} (${h.at})`).join(" ; "),
         a.reviewedBy || "",
         a.reviewedAt || "",
         finCsvStatus,
@@ -5792,7 +6039,7 @@ import {
       "", "", "",
       ...(includeBizEur ? ["", "", ""] : []),
       activeTotal,
-      "Approved + Pending total value", "", "", "",
+      "Approved + Pending total value", "", "", "", "", "",
       "", "", "", "", "",
       "", "", "", ""
     ].map(csvCell).join(","));
@@ -5898,6 +6145,7 @@ import {
               <div class="sub"><strong>${escHtml(a.stakeholderType || "Stakeholder")}:</strong> ${escHtml(a.stakeholderName || "")}</div>
               ${(a.participantsCount || (Array.isArray(a.doctors) && a.doctors.length)) ? `<div class="sub"><strong>Drs / Participants:</strong> ${escHtml(String(a.participantsCount || a.doctors.length))}</div>` : ""}
               <div class="sub">${escHtml(a.notes || "")}</div>
+              ${(() => { const st = getActivityApprovalState(a); return st.requiredLines > 1 || st.history.length ? `<div class="sub"><strong>Approval (${st.requiredLines}-Line):</strong> ${st.history.map(h => `L${h.level} ${h.action === "approved" ? "✓" : "✕"} (${escHtml(h.by)})`).join(" · ") || `Pending L${st.currentLevel}`}</div>` : ""; })()}
               ${a.financeStatus === "verified" ? `<div class="sub"><strong>Finance Verified by ${escHtml(a.financeBy || "Finance Team")}</strong> on ${escHtml(a.financeAt || "")}${a.financeNote ? ` · ${escHtml(a.financeNote)}` : ""}</div>` : ""}
               ${a.rejectReason ? `<div class="sub rej"><strong>Rejected:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
             </div>
@@ -6306,27 +6554,104 @@ import {
     };
   }
 
-  // ==================== VIEW: MANAGER VALIDATION & FINANCE BILL AUDIT ====================
+  async function performLineApprove(a) {
+    if (!a) return;
+    const perm = approverCanActOnActivity(a);
+    if (!perm.canApprove) return toast("You are not assigned to approve this line.", "warn");
+    const st = getActivityApprovalState(a);
+    const lv = st.currentLevel;
+    const who = getActiveSession()?.id || (ui.role === "manager" ? getManager(ui.actorId)?.name : (ui.role === "l2" || ui.role === "l3") ? getApprover(ui.actorId)?.name : "Admin");
+    const today = new Date().toISOString().slice(0, 10);
+    a.requiredLines = st.requiredLines;
+    if (!Array.isArray(a.approvalHistory)) a.approvalHistory = [];
+    a.approvalHistory.push({ level: lv, by: who, at: today, action: "approved" });
+    if (lv < st.requiredLines) {
+      a.currentApprovalLevel = lv + 1;
+      a.status = "pending";
+      await persistActivity(a);
+      toast(`${a.id} L${lv} approved! Forwarded to Line ${lv + 1}.`);
+    } else {
+      a.status = "approved";
+      a.financeStatus = getApprovalCfg().requireFinanceAudit ? "pending" : "verified";
+      a.reviewedBy = who;
+      a.reviewedAt = today;
+      await persistActivity(a);
+      toast(getApprovalCfg().requireFinanceAudit
+        ? `${a.id} final-approved (L${lv})! Sent to Finance Team for bill verification.`
+        : `${a.id} final-approved (L${lv})!`);
+    }
+    render();
+  }
+
+  function openLineRejectModal(a) {
+    if (!a) return;
+    const st = getActivityApprovalState(a);
+    const lv = st.currentLevel;
+    openModal(
+      `Reject Activity ${a.id} (Line ${lv})`,
+      `<div class="form-field">
+        <label>Reason for Rejection <span class="req">*</span></label>
+        <textarea id="rejReasonInput" rows="3" placeholder="e.g., Receipt blurry, missing attendee photo, exceeds cap..."></textarea>
+        <span class="form-hint">Rejecting automatically refunds ${fmtMoney(a.amount, a.countryId)} back to ${escHtml(getRep(a.repId)?.name)}'s available balance.</span>
+      </div>`,
+      `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+       <button class="btn btn-rose" id="confirmRejectBtn">Confirm Reject &amp; Refund</button>`
+    );
+    document.getElementById("confirmRejectBtn").onclick = async () => {
+      const reason = document.getElementById("rejReasonInput").value.trim();
+      if (!reason) return toast("Please enter a rejection reason.", "error");
+      const who = getActiveSession()?.id || (ui.role === "manager" ? getManager(ui.actorId)?.name : (ui.role === "l2" || ui.role === "l3") ? getApprover(ui.actorId)?.name : "Admin");
+      const today = new Date().toISOString().slice(0, 10);
+      a.requiredLines = st.requiredLines;
+      if (!Array.isArray(a.approvalHistory)) a.approvalHistory = [];
+      a.approvalHistory.push({ level: lv, by: who, at: today, action: "rejected", reason });
+      a.status = "rejected";
+      a.rejectReason = `[L${lv} Reject] ${reason}`;
+      a.reviewedBy = who;
+      a.reviewedAt = today;
+      await persistActivity(a);
+      closeModal();
+      toast(`${a.id} rejected and balance refunded.`, "warn");
+      render();
+    };
+  }
+
+  // ==================== VIEW: MULTI-LINE APPROVAL VALIDATION & FINANCE BILL AUDIT ====================
   function renderApprovals(el) {
     if (ui.approvalTab === "approved") ui.approvalTab = "finance_pending";
+    if (ui.approvalTab === "pending") ui.approvalTab = "pending_l1";
     const sc = filteredScope();
+    const cfg = getApprovalCfg();
+    const maxCfgLines = Math.max(
+      cfg.defaultLines,
+      ...Object.values(cfg.teamOverrides || {}).map(x => Number(x?.lines || 0)),
+      ...(cfg.rules || []).map(x => Number(x?.lines || 0))
+    );
     const counts = {
-      pending: sc.activities.filter(a => a.status === "pending").length,
+      pending_l1: sc.activities.filter(a => a.status === "pending" && getActivityApprovalState(a).currentLevel === 1).length,
+      pending_l2: sc.activities.filter(a => a.status === "pending" && getActivityApprovalState(a).currentLevel === 2).length,
+      pending_l3: sc.activities.filter(a => a.status === "pending" && getActivityApprovalState(a).currentLevel === 3).length,
       finance_pending: sc.activities.filter(a => a.status === "approved" && a.financeStatus !== "verified").length,
       finance_verified: sc.activities.filter(a => a.status === "approved" && a.financeStatus === "verified").length,
       rejected: sc.activities.filter(a => a.status === "rejected").length
     };
+    const showL2Tab = counts.pending_l2 > 0 || maxCfgLines >= 2 || ui.role === "l2";
+    const showL3Tab = counts.pending_l3 > 0 || maxCfgLines >= 3 || ui.role === "l3";
     const list = sc.activities.filter(a => {
-      if (ui.approvalTab === "pending") return a.status === "pending";
+      if (ui.approvalTab === "pending_l1") return a.status === "pending" && getActivityApprovalState(a).currentLevel === 1;
+      if (ui.approvalTab === "pending_l2") return a.status === "pending" && getActivityApprovalState(a).currentLevel === 2;
+      if (ui.approvalTab === "pending_l3") return a.status === "pending" && getActivityApprovalState(a).currentLevel === 3;
       if (ui.approvalTab === "finance_pending") return a.status === "approved" && a.financeStatus !== "verified";
       if (ui.approvalTab === "finance_verified") return a.status === "approved" && a.financeStatus === "verified";
       if (ui.approvalTab === "rejected") return a.status === "rejected";
       return false;
     }).sort((a, b) => b.date.localeCompare(a.date));
-    const canManagerValidate = ui.role === "admin" || ui.role === "manager";
     const canFinanceAudit = ui.role === "admin" || ui.role === "finance";
     const canDelete = ui.role === "admin" || ui.role === "manager";
-    const tabEmptyLabel = ui.approvalTab === "finance_pending" ? "Pending Finance Audit"
+    const tabEmptyLabel = ui.approvalTab === "pending_l1" ? "Pending L1"
+      : ui.approvalTab === "pending_l2" ? "Pending L2"
+      : ui.approvalTab === "pending_l3" ? "Pending L3"
+      : ui.approvalTab === "finance_pending" ? "Pending Finance Audit"
       : ui.approvalTab === "finance_verified" ? "Finance Verified"
       : ui.approvalTab;
 
@@ -6334,7 +6659,9 @@ import {
       ${renderFilterBar(true)}
       <div class="flex-between mb-16" style="flex-wrap:wrap; gap:8px;">
         <div class="tabs">
-          <button class="tab-btn ${ui.approvalTab === "pending" ? "active" : ""}" data-atab="pending">Pending Manager (${counts.pending})</button>
+          <button class="tab-btn ${ui.approvalTab === "pending_l1" ? "active" : ""}" data-atab="pending_l1">Pending L1 (${counts.pending_l1})</button>
+          ${showL2Tab ? `<button class="tab-btn ${ui.approvalTab === "pending_l2" ? "active" : ""}" data-atab="pending_l2">Pending L2 (${counts.pending_l2})</button>` : ""}
+          ${showL3Tab ? `<button class="tab-btn ${ui.approvalTab === "pending_l3" ? "active" : ""}" data-atab="pending_l3">Pending L3 (${counts.pending_l3})</button>` : ""}
           <button class="tab-btn ${ui.approvalTab === "finance_pending" ? "active" : ""}" data-atab="finance_pending">Pending Finance Audit (${counts.finance_pending})</button>
           <button class="tab-btn ${ui.approvalTab === "finance_verified" ? "active" : ""}" data-atab="finance_verified">Finance Verified (${counts.finance_verified})</button>
           <button class="tab-btn ${ui.approvalTab === "rejected" ? "active" : ""}" data-atab="rejected">Rejected (${counts.rejected})</button>
@@ -6354,6 +6681,8 @@ import {
           const mgr = getManager(a.managerId);
           const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
           const fm = financeStatusMeta(a);
+          const actPerm = approverCanActOnActivity(a);
+          const st = getActivityApprovalState(a);
           return `
           <div class="approval-card">
             <div class="approval-head">
@@ -6372,6 +6701,7 @@ import {
               </div>
             </div>
             <div class="approval-body">
+              ${renderApprovalChainStripHtml(a)}
               <div class="small">
                 <strong>Stakeholder (${escHtml(a.stakeholderType)}):</strong> ${escHtml(a.stakeholderName)}
               </div>
@@ -6382,7 +6712,7 @@ import {
                 ${renderProofPairForActivity(a, 108)}
               </div>
               ${a.rejectReason ? `<div class="notice danger" style="margin:0;"><strong>Rejection Reason:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
-              ${a.status !== "pending" ? `<div class="small muted">Reviewed by <strong>${escHtml(a.reviewedBy || mgr?.name)}</strong> on ${a.reviewedAt}</div>` : `<div class="small muted">Assigned Manager: <strong>${escHtml(mgr?.name)}</strong></div>`}
+              ${st.history.length ? `<div class="small muted">${st.history.map(h => `L${h.level} ${escHtml(h.action)} by <strong>${escHtml(h.by)}</strong> (${escHtml(h.at)})`).join(" · ")}</div>` : (a.status !== "pending" ? `<div class="small muted">Reviewed by <strong>${escHtml(a.reviewedBy || mgr?.name)}</strong> on ${a.reviewedAt}</div>` : `<div class="small muted">L1 Manager: <strong>${escHtml(mgr?.name)}</strong>${st.l2Id ? ` · L2: <strong>${escHtml(getApprover(st.l2Id)?.name || "")}</strong>` : ""}${st.l3Id ? ` · L3: <strong>${escHtml(getApprover(st.l3Id)?.name || "")}</strong>` : ""}</div>`)}
               ${a.financeStatus === "verified" ? `<div class="small" style="color:var(--primary);">Finance Verified by <strong>${escHtml(a.financeBy || "Finance Team")}</strong> on ${escHtml(a.financeAt || "")} · Bill Value: <strong>${fmtMoney(a.financeVerifiedAmount ?? a.amount, a.countryId)}</strong>${a.financeNote ? ` · ${escHtml(a.financeNote)}` : ""}</div>` : ""}
               ${a.financeStatus === "rejected" ? `<div class="small" style="color:var(--rose);">Finance Rejected by <strong>${escHtml(a.financeBy || "Finance Team")}</strong> on ${escHtml(a.financeAt || "")}</div>` : ""}
             </div>
@@ -6392,15 +6722,15 @@ import {
               <button class="btn btn-secondary btn-sm" data-open-act="${a.id}">Full Report / Print</button>
               ${canDelete ? `<button class="btn btn-ghost btn-sm" data-del-act-rec="${a.id}" style="color:var(--rose); margin-right:auto;">Delete</button>` : `<span style="margin-right:auto;"></span>`}
               ${a.status === "pending"
-                ? (canManagerValidate
-                  ? `<button class="btn btn-rose btn-sm" data-reject="${a.id}">Reject &amp; Refund</button>
-                     <button class="btn btn-emerald btn-sm" data-approve="${a.id}">✓ Manager Approve</button>`
-                  : `<span class="small muted">Awaiting Manager approval</span>`)
+                ? (actPerm.canApprove
+                  ? `<button class="btn btn-rose btn-sm" data-reject="${a.id}">Reject (L${actPerm.level})</button>
+                     <button class="btn btn-emerald btn-sm" data-approve="${a.id}">✓ Approve L${actPerm.level} → ${actPerm.nextLabel}</button>`
+                  : `<span class="small muted">Awaiting Line ${st.currentLevel} approval</span>`)
                 : (a.status === "approved" && a.financeStatus !== "verified")
                   ? (canFinanceAudit
                     ? `<button class="btn btn-rose btn-sm" data-fin-reject="${a.id}">Reject — Bill Mismatch</button>
                        <button class="btn btn-emerald btn-sm" data-fin-approve="${a.id}">✓ Verify Bill (Matches)</button>`
-                    : `<span class="small fw-600" style="color:var(--primary)">Manager approved · Awaiting Finance audit</span>`)
+                    : `<span class="small fw-600" style="color:var(--primary)">Approved · Awaiting Finance audit</span>`)
                   : (a.status === "approved" && a.financeStatus === "verified")
                     ? `<span class="small fw-600" style="color:var(--emerald)">Finance verified &amp; finalized</span>`
                     : `<span class="small fw-600" style="color:var(--rose)">Refunded to rep balance</span>`}
@@ -6427,16 +6757,9 @@ import {
     el.querySelectorAll("[data-open-rep]").forEach(b => { b.onclick = () => openRepDrawer(b.dataset.openRep); });
     el.querySelectorAll("[data-del-act-rec]").forEach(b => { b.onclick = () => confirmAndDeleteActivity(b.dataset.delActRec); });
     el.querySelectorAll("[data-approve]").forEach(b => {
-      b.onclick = async () => {
+      b.onclick = () => {
         const a = state.activities.find(x => x.id === b.dataset.approve);
-        if (!a) return;
-        a.status = "approved";
-        a.financeStatus = "pending";
-        a.reviewedBy = getActiveSession()?.id || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin / " + (getManager(a.managerId)?.name || "Manager"));
-        a.reviewedAt = new Date().toISOString().slice(0, 10);
-        await persistActivity(a);
-        toast(`${a.id} manager-approved! Sent to Finance Team for bill verification.`);
-        render();
+        if (a) performLineApprove(a);
       };
     });
     el.querySelectorAll("[data-fin-approve]").forEach(b => {
@@ -6454,29 +6777,7 @@ import {
     el.querySelectorAll("[data-reject]").forEach(b => {
       b.onclick = () => {
         const a = state.activities.find(x => x.id === b.dataset.reject);
-        if (!a) return;
-        openModal(
-          `Reject Activity ${a.id}`,
-          `<div class="form-field">
-            <label>Reason for Rejection <span class="req">*</span></label>
-            <textarea id="rejReasonInput" rows="3" placeholder="e.g., Receipt blurry, missing attendee photo, exceeds cap..."></textarea>
-            <span class="form-hint">Rejecting automatically refunds ${fmtMoney(a.amount, a.countryId)} back to ${escHtml(getRep(a.repId)?.name)}'s available balance.</span>
-          </div>`,
-          `<button class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
-           <button class="btn btn-rose" id="confirmRejectBtn">Confirm Reject &amp; Refund</button>`
-        );
-        document.getElementById("confirmRejectBtn").onclick = async () => {
-          const reason = document.getElementById("rejReasonInput").value.trim();
-          if (!reason) return toast("Please enter a rejection reason.", "error");
-          a.status = "rejected";
-          a.rejectReason = reason;
-          a.reviewedBy = getActiveSession()?.id || (ui.role === "manager" ? getManager(ui.actorId)?.name : "Admin");
-          a.reviewedAt = new Date().toISOString().slice(0, 10);
-          await persistActivity(a);
-          closeModal();
-          toast(`${a.id} rejected and balance refunded.`, "warn");
-          render();
-        };
+        if (a) openLineRejectModal(a);
       };
     });
   }
@@ -7314,8 +7615,11 @@ import {
             <div class="form-hint" style="margin-top:6px;">Tip: On the free Firebase Spark plan, keep combined file size per activity under ~900 KB (compressed photos are ~50–80 KB each). Enable Firebase Storage for larger multi-page PDFs.</div>
           </div>
 
-          <div class="flex-between" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border); flex-wrap:wrap;">
-            <span class="small muted">Validating Manager: <strong id="valMgrName">${escHtml(getManager(rep.managerId)?.name)}</strong></span>
+          <div class="flex-between" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border); flex-wrap:wrap; gap:8px;">
+            <div>
+              <div class="small muted">Validating Manager: <strong id="valMgrName">${escHtml(getManager(rep.managerId)?.name)}</strong></div>
+              <div class="small" style="color:var(--primary); margin-top:2px;" id="valRoutePreview"></div>
+            </div>
             <button type="submit" class="btn btn-primary">Submit Activity &amp; Deduct Balance</button>
           </div>
         </form>
@@ -7337,6 +7641,21 @@ import {
       document.getElementById("balPen").textContent = fmtMoney(rstat.pending, r.countryId);
       document.getElementById("balAvl").textContent = fmtMoney(rstat.available, r.countryId);
       document.getElementById("valMgrName").textContent = getManager(r.managerId)?.name || "";
+      const routeEl = document.getElementById("valRoutePreview");
+      if (routeEl) {
+        const ch = resolveApprovalChainForActivity({
+          countryId: r.countryId,
+          teamId: r.teamId,
+          managerId: r.managerId,
+          activityType: subActivity.value,
+          amount: amt
+        });
+        const parts = [`L1: ${getManager(r.managerId)?.name || "Manager"}`];
+        if (ch.requiredLines >= 2) parts.push(`L2: ${getApprover(ch.l2ApproverId)?.name || "Line 2 Approver"}`);
+        if (ch.requiredLines >= 3) parts.push(`L3: ${getApprover(ch.l3ApproverId)?.name || "Line 3 Approver"}`);
+        if (getApprovalCfg().requireFinanceAudit) parts.push("Finance");
+        routeEl.textContent = `${trText("Approval Route:")} ${ch.requiredLines}-${currentLang === "fr" ? "Ligne(s)" : "Line"} (${parts.join(" → ")})${ch.ruleName ? ` · ${ch.ruleName}` : ""}`;
+      }
       if (!amt) {
         hint.textContent = currentLang === "fr"
           ? "Saisissez le montant pour voir le solde restant après déduction."
@@ -7867,6 +8186,13 @@ import {
       const stSummary = String(stType || "").trim().toLowerCase() === "doctor"
         ? (drListSummary || (drCountVal > 0 ? `${drCountVal} Doctor(s)` : "Doctor"))
         : (rawStName || drListSummary || stType);
+      const chain = resolveApprovalChainForActivity({
+        countryId: r.countryId,
+        teamId: r.teamId,
+        managerId: r.managerId,
+        activityType: actType,
+        amount: amt
+      });
       const newAct = {
         id: actId,
         date: document.getElementById("subDate").value,
@@ -7885,6 +8211,12 @@ import {
         billPhoto: firstBillHttp,
         activityPhoto: firstActHttp,
         status: "pending",
+        requiredLines: chain.requiredLines,
+        currentApprovalLevel: 1,
+        l2ApproverId: chain.l2ApproverId || "",
+        l3ApproverId: chain.l3ApproverId || "",
+        approvalRuleName: chain.ruleName || "",
+        approvalHistory: [],
         rejectReason: "",
         reviewedBy: "",
         reviewedAt: ""
@@ -8021,13 +8353,36 @@ import {
         managerId: rep?.managerId || "", managerName,
         hq, status: rep?.status || "Active",
         directReportsCount: 0,
-        hierarchyText: [
-          `${name}${code ? " (" + code + ")" : ""}`,
-          managerName ? `Supervisor: ${managerName}` : "",
-          teamName ? `Division/Team: ${teamName}` : "",
-          countryName,
-          "Micro Labs HQ"
-        ].filter(Boolean).join(" → ")
+        hierarchyText: (() => {
+          const th = getTeamHierarchy(rep?.teamId);
+          return [
+            `${name}${code ? " (" + code + ")" : ""}`,
+            managerName ? `L1: ${managerName}` : "",
+            th.effectiveDefaultLines >= 2 ? `L2: ${th.l2Approver?.name || "Line 2 Approver"}` : "",
+            th.effectiveDefaultLines >= 3 ? `L3: ${th.l3Approver?.name || "Line 3 Approver"}` : "",
+            teamName ? `Division/Team: ${teamName}` : "",
+            countryName,
+            "Micro Labs HQ"
+          ].filter(Boolean).join(" → ");
+        })()
+      };
+    }
+    if (role === "l2" || role === "l3") {
+      const ap = getApprover(entry.actorId);
+      const lv = role === "l3" ? 3 : 2;
+      const name = ap?.name || prof.displayName || loginId;
+      const ctryName = ap?.countryId && ap.countryId !== "all" ? (getCountry(ap.countryId)?.name || ap.countryId) : "All Countries";
+      const assignedTeams = state.teams.filter(t => {
+        const ov = getApprovalCfg().teamOverrides?.[t.id];
+        return ov && (role === "l2" ? ov.l2ApproverId === ap?.id : ov.l3ApproverId === ap?.id);
+      }).map(t => t.name);
+      return {
+        key, entry, loginId, role, prof, actor: ap,
+        name, code: `L${lv}`, countryId: ap?.countryId || "", countryName: ctryName,
+        teamId: "", teamName: ap?.designation || `Line ${lv} Approver`,
+        managerId: "", managerName: role === "l2" ? "Line 3 / Admin" : "Micro Labs HQ / Admin",
+        hq: prof.hq || "", status: "Active", directReportsCount: assignedTeams.length,
+        hierarchyText: `${name} (L${lv}) → ${assignedTeams.length ? assignedTeams.join(", ") : ctryName} → Micro Labs HQ`
       };
     }
     if (role === "manager") {
@@ -8040,6 +8395,7 @@ import {
       const countryName = ctry?.name || "";
       const teamName = team?.name || "";
       const hq = mgr?.hq || prof.hq || "";
+      const th = getTeamHierarchy(mgr?.teamId);
       return {
         key, entry, loginId, role, prof, actor: mgr,
         name, code,
@@ -8050,6 +8406,8 @@ import {
         directReportsCount: directCount,
         hierarchyText: [
           `${name}${code ? " (" + code + ")" : ""}`,
+          th.effectiveDefaultLines >= 2 ? `L2: ${th.l2Approver?.name || "Line 2 Approver"}` : "",
+          th.effectiveDefaultLines >= 3 ? `L3: ${th.l3Approver?.name || "Line 3 Approver"}` : "",
           teamName ? `Division/Team: ${teamName}` : "",
           countryName,
           `Micro Labs HQ (${directCount} Medical Rep${directCount === 1 ? "" : "s"})`
@@ -8090,8 +8448,8 @@ import {
     const isAdminEditor = ui.role === "admin";
     const isSelf = Boolean(appSession && appSession.loginId === info.key);
     const prof = info.prof;
-    const roleLabel = info.role === "admin" ? "Admin" : info.role === "finance" ? "Finance Team" : info.role === "manager" ? "Manager" : "Medical Rep";
-    const roleBadgeCls = info.role === "admin" ? "badge-slate" : info.role === "finance" ? "badge-pending" : info.role === "manager" ? "badge-blue" : "badge-teal";
+    const roleLabel = info.role === "admin" ? "Admin" : info.role === "finance" ? "Finance Team" : info.role === "l3" ? "Line 3 Approver (L3)" : info.role === "l2" ? "Line 2 Approver (L2)" : info.role === "manager" ? "Manager" : "Medical Rep";
+    const roleBadgeCls = info.role === "admin" ? "badge-slate" : info.role === "finance" ? "badge-pending" : info.role === "l3" ? "badge-rejected" : info.role === "l2" ? "badge-blue" : info.role === "manager" ? "badge-blue" : "badge-teal";
     const initials = getInitials(info.name, info.loginId);
     const waDigits = cleanPhoneDigits(prof.whatsapp);
     const smsDigits = cleanPhoneDigits(prof.mobile);
@@ -8776,6 +9134,124 @@ import {
 
       <div class="card mb-16">
         <div class="card-header">
+          <div>
+            <h2 class="card-title">Approval Hierarchy &amp; Multi-Line Rules (1 / 2 / 3 Lines)</h2>
+            <div class="card-sub">Customize 1-line, 2-line, or 3-line approvals globally, per team, or by country / activity / amount</div>
+          </div>
+          <span class="badge badge-blue">Default: ${getApprovalCfg().defaultLines}-Line</span>
+        </div>
+        <div class="card-body">
+          <form id="formApprovalConfig" style="padding:12px; border:1px solid #b8ccf4; background:#f7f9fc; border-radius:8px; margin-bottom:14px;">
+            <div class="form-grid" style="grid-template-columns: 0.9fr 1fr 1fr 1fr; align-items:end; gap:10px; margin-bottom:10px;">
+              <div class="form-field"><label>Default Approval Lines</label>
+                <select id="acDefaultLines">
+                  <option value="1" ${getApprovalCfg().defaultLines === 1 ? "selected" : ""}>1 Line</option>
+                  <option value="2" ${getApprovalCfg().defaultLines === 2 ? "selected" : ""}>2 Lines</option>
+                  <option value="3" ${getApprovalCfg().defaultLines === 3 ? "selected" : ""}>3 Lines</option>
+                </select>
+              </div>
+              <div class="form-field"><label>Line 1 Title</label><input type="text" id="acL1Label" value="${escHtml(getApprovalCfg().l1Label)}" /></div>
+              <div class="form-field"><label>Line 2 Title</label><input type="text" id="acL2Label" value="${escHtml(getApprovalCfg().l2Label)}" /></div>
+              <div class="form-field"><label>Line 3 Title</label><input type="text" id="acL3Label" value="${escHtml(getApprovalCfg().l3Label)}" /></div>
+            </div>
+            <div class="flex-between" style="flex-wrap:wrap; gap:8px;">
+              <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
+                <input type="checkbox" id="acReqFinance" ${getApprovalCfg().requireFinanceAudit ? "checked" : ""} />
+                <span>Require Finance Bill Audit (after final line approval)</span>
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Save Hierarchy Settings</button>
+            </div>
+          </form>
+
+          <div class="small fw-700" style="color:var(--primary-text); margin-bottom:6px;">Senior Approvers (Line 2 &amp; Line 3)</div>
+          <form id="formAddApprover" class="form-grid" style="grid-template-columns: 1.2fr 0.8fr 1fr 1.1fr 0.9fr auto; align-items:end; gap:8px; margin-bottom:10px;">
+            <div class="form-field"><label>Name <span class="req">*</span></label><input type="text" id="apName" placeholder="e.g., Dr. Paul Ndi" required /></div>
+            <div class="form-field"><label>Level</label>
+              <select id="apLevel">
+                <option value="2">Line 2 (L2)</option>
+                <option value="3">Line 3 (L3)</option>
+              </select>
+            </div>
+            <div class="form-field"><label>Designation</label><input type="text" id="apDesig" placeholder="Regional Manager" /></div>
+            <div class="form-field"><label>Email</label><input type="email" id="apEmail" placeholder="approver@company.com" /></div>
+            <div class="form-field"><label>Country Scope</label>
+              <select id="apCountry">
+                <option value="all">All Countries</option>
+                ${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join("")}
+              </select>
+            </div>
+            <button type="submit" class="btn btn-secondary btn-sm" style="height:38px;">+ Add Approver</button>
+          </form>
+          <div class="table-wrap card mb-16" style="max-height:190px; overflow-y:auto;">
+            <table>
+              <thead><tr><th>Level</th><th>Name</th><th>Designation</th><th>Country Scope</th><th>Email</th><th class="text-right">Action</th></tr></thead>
+              <tbody>
+                ${(state.approvers || []).length ? (state.approvers || []).map(ap => `<tr>
+                  <td><span class="badge ${Number(ap.level) === 3 ? "badge-rejected" : "badge-blue"}">L${Number(ap.level)}</span></td>
+                  <td><strong>${escHtml(ap.name)}</strong></td>
+                  <td class="small muted">${escHtml(ap.designation || "—")}</td>
+                  <td class="small">${ap.countryId && ap.countryId !== "all" ? escHtml(getCountry(ap.countryId)?.name || ap.countryId) : "All Countries"}</td>
+                  <td class="small muted">${escHtml(ap.email || "—")}</td>
+                  <td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-del-approver="${escHtml(ap.id)}" style="color:var(--rose);">Delete</button></td>
+                </tr>`).join("") : `<tr><td colspan="6" class="empty-state">No Line 2 / Line 3 senior approvers added yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="small fw-700" style="color:var(--primary-text); margin-bottom:6px;">Custom Conditional Approval Rules (Evaluated Top-to-Bottom)</div>
+          <form id="formAddApprovalRule" class="form-grid" style="grid-template-columns: 1.2fr 0.9fr 1fr 1fr 0.8fr 0.8fr; align-items:end; gap:8px; margin-bottom:10px;">
+            <div class="form-field"><label>Rule Name <span class="req">*</span></label><input type="text" id="arName" placeholder="e.g., High-Value Congress" required /></div>
+            <div class="form-field"><label>Country</label>
+              <select id="arCountry"><option value="all">All</option>${state.countries.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join("")}</select>
+            </div>
+            <div class="form-field"><label>Team</label>
+              <select id="arTeam"><option value="all">All</option>${state.teams.map(t => `<option value="${t.id}">${escHtml(t.name)}</option>`).join("")}</select>
+            </div>
+            <div class="form-field"><label>Activity Type</label>
+              <select id="arActType"><option value="all">All</option>${state.activityTypes.map(a => `<option value="${escHtml(a)}">${escHtml(a)}</option>`).join("")}</select>
+            </div>
+            <div class="form-field"><label>Min Amount (≥)</label><input type="number" id="arMinAmt" min="0" step="any" value="0" /></div>
+            <div class="form-field"><label>Lines</label>
+              <select id="arLines"><option value="1">1 Line</option><option value="2">2 Lines</option><option value="3" selected>3 Lines</option></select>
+            </div>
+            <div class="form-field" style="grid-column: span 2;"><label>L2 Approver Override (optional)</label>
+              <select id="arL2"><option value="">(Use Team / Any L2)</option>${(state.approvers || []).filter(ap => Number(ap.level) === 2).map(ap => `<option value="${ap.id}">${escHtml(ap.name)}</option>`).join("")}</select>
+            </div>
+            <div class="form-field" style="grid-column: span 2;"><label>L3 Approver Override (optional)</label>
+              <select id="arL3"><option value="">(Use Team / Any L3)</option>${(state.approvers || []).filter(ap => Number(ap.level) === 3).map(ap => `<option value="${ap.id}">${escHtml(ap.name)}</option>`).join("")}</select>
+            </div>
+            <div style="grid-column: span 2;"><button type="submit" class="btn btn-primary btn-sm" style="height:38px; width:100%;">+ Add Rule</button></div>
+          </form>
+          <div class="table-wrap card" style="max-height:220px; overflow-y:auto;">
+            <table>
+              <thead><tr><th>#</th><th>Rule</th><th>Conditions</th><th>Route</th><th class="text-right">Action</th></tr></thead>
+              <tbody>
+                ${(getApprovalCfg().rules || []).length ? (getApprovalCfg().rules || []).map((rl, idx) => {
+                  const conds = [
+                    rl.countryId && rl.countryId !== "all" ? getCountry(rl.countryId)?.name : "All Countries",
+                    rl.teamId && rl.teamId !== "all" ? getTeam(rl.teamId)?.name : "All Teams",
+                    rl.activityType && rl.activityType !== "all" ? rl.activityType : "All Activities",
+                    Number(rl.minAmount || 0) > 0 ? `≥ ${Number(rl.minAmount).toLocaleString("en-US")}` : "Any Amount"
+                  ];
+                  return `<tr>
+                    <td class="num">${idx + 1}</td>
+                    <td><strong>${escHtml(rl.name)}</strong></td>
+                    <td class="small muted">${escHtml(conds.join(" · "))}</td>
+                    <td><span class="badge badge-blue">${rl.lines}-Line</span>${rl.l2ApproverId ? `<div class="small muted">L2: ${escHtml(getApprover(rl.l2ApproverId)?.name || "")}</div>` : ""}${rl.l3ApproverId ? `<div class="small muted">L3: ${escHtml(getApprover(rl.l3ApproverId)?.name || "")}</div>` : ""}</td>
+                    <td class="text-right" style="white-space:nowrap;">
+                      ${idx > 0 ? `<button type="button" class="btn btn-secondary btn-sm" data-rule-up="${idx}">↑</button>` : ""}
+                      <button type="button" class="btn btn-ghost btn-sm" data-del-rule="${escHtml(rl.id)}" style="color:var(--rose);">Delete</button>
+                    </td>
+                  </tr>`;
+                }).join("") : `<tr><td colspan="5" class="empty-state">No custom conditional rules yet — default / team settings apply.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <div class="card-header">
           <div><h2 class="card-title">Teams &amp; Managers (${state.teams.length})</h2><div class="card-sub">Create new teams (10+ per country), edit team/manager details, or delete empty teams</div></div>
         </div>
         <div class="card-body">
@@ -8798,6 +9274,7 @@ import {
                   <th>Team Name</th>
                   <th>Manager</th>
                   <th>Manager Email</th>
+                  <th>Approval Hierarchy</th>
                   <th class="text-center">Reps</th>
                   <th class="text-right">Actions</th>
                 </tr>
@@ -8807,18 +9284,20 @@ import {
                   const c = getCountry(t.countryId);
                   const m = getManager(t.managerId);
                   const repCount = state.reps.filter(r => r.teamId === t.id).length;
+                  const th = getTeamHierarchy(t.id);
                   return `<tr>
                     <td>${escHtml(c?.name || "")}</td>
                     <td><strong>${escHtml(t.name)}</strong></td>
                     <td>${escHtml(m?.name || "—")}${m?.empId || m?.hq ? `<div class="small muted">${escHtml([m?.empId, m?.hq].filter(Boolean).join(" · "))}</div>` : ""}</td>
                     <td class="small muted">${escHtml(m?.email || "—")}</td>
+                    <td class="small"><span class="badge badge-slate">${th.effectiveDefaultLines}-Line</span>${th.l2Approver ? `<div class="small muted">L2: ${escHtml(th.l2Approver.name)}</div>` : ""}${th.l3Approver ? `<div class="small muted">L3: ${escHtml(th.l3Approver.name)}</div>` : ""}</td>
                     <td class="text-center num">${repCount}</td>
                     <td class="text-right" style="white-space:nowrap;">
                       <button type="button" class="btn btn-secondary btn-sm" data-edit-team="${escHtml(t.id)}">Edit</button>
                       <button type="button" class="btn btn-ghost btn-sm" data-del-team="${escHtml(t.id)}" style="color:var(--rose)">Delete</button>
                     </td>
                   </tr>`;
-                }).join("") || `<tr><td colspan="6" class="empty-state">No teams configured yet.</td></tr>`}
+                }).join("") || `<tr><td colspan="7" class="empty-state">No teams configured yet.</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -9005,7 +9484,9 @@ import {
               <div class="form-field"><label>Role</label>
                 <select id="clRole">
                   <option value="rep">Medical Rep</option>
-                  <option value="manager">Manager</option>
+                  <option value="manager">Manager (L1)</option>
+                  <option value="l2">Line 2 Approver (L2)</option>
+                  <option value="l3">Line 3 Approver (L3)</option>
                   <option value="finance">Finance Team</option>
                   <option value="admin">Admin</option>
                 </select>
@@ -9033,7 +9514,9 @@ import {
                 <option value="all">All Roles</option>
                 <option value="admin">Admin</option>
                 <option value="finance">Finance Team</option>
-                <option value="manager">Manager</option>
+                <option value="l3">Line 3 Approver (L3)</option>
+                <option value="l2">Line 2 Approver (L2)</option>
+                <option value="manager">Manager (L1)</option>
                 <option value="rep">Medical Rep</option>
               </select>
             </div>
@@ -9054,7 +9537,9 @@ import {
                   <select id="urRole">
                     <option value="admin">Admin</option>
                     <option value="finance">Finance Team</option>
-                    <option value="manager">Manager</option>
+                    <option value="l3">Line 3 Approver (L3)</option>
+                    <option value="l2">Line 2 Approver (L2)</option>
+                    <option value="manager">Manager (L1)</option>
                     <option value="rep">Medical Rep</option>
                   </select>
                 </div>
@@ -9545,12 +10030,123 @@ import {
       render();
     };
 
+    // ---- Approval Hierarchy & Multi-Line Rules Handlers ----
+    const formApCfg = document.getElementById("formApprovalConfig");
+    if (formApCfg) {
+      formApCfg.onsubmit = async e => {
+        e.preventDefault();
+        const cfg = getApprovalCfg();
+        cfg.defaultLines = Number(document.getElementById("acDefaultLines").value) || 1;
+        cfg.l1Label = document.getElementById("acL1Label").value.trim() || DEFAULT_APPROVAL_CONFIG.l1Label;
+        cfg.l2Label = document.getElementById("acL2Label").value.trim() || DEFAULT_APPROVAL_CONFIG.l2Label;
+        cfg.l3Label = document.getElementById("acL3Label").value.trim() || DEFAULT_APPROVAL_CONFIG.l3Label;
+        cfg.requireFinanceAudit = Boolean(document.getElementById("acReqFinance").checked);
+        state.approvalConfig = normalizeApprovalConfig(cfg);
+        await persistOrgConfig();
+        toast(`Hierarchy saved (Default: ${cfg.defaultLines}-Line).`);
+        render();
+      };
+    }
+
+    const formAddAp = document.getElementById("formAddApprover");
+    if (formAddAp) {
+      formAddAp.onsubmit = async e => {
+        e.preventDefault();
+        const name = document.getElementById("apName").value.trim();
+        const level = Number(document.getElementById("apLevel").value) === 3 ? 3 : 2;
+        const designation = document.getElementById("apDesig").value.trim();
+        const email = document.getElementById("apEmail").value.trim();
+        const countryId = document.getElementById("apCountry").value || "all";
+        if (!name) return;
+        if (!Array.isArray(state.approvers)) state.approvers = [];
+        state.approvers.push({ id: `ap_${Date.now().toString(36)}`, name, level, designation, email, countryId });
+        await persistOrgConfig();
+        toast(`Added Line ${level} Approver: ${name}`);
+        render();
+      };
+    }
+
+    el.querySelectorAll("[data-del-approver]").forEach(btn => {
+      btn.onclick = async () => {
+        const apId = btn.dataset.delApprover;
+        const ap = getApprover(apId);
+        if (!ap) return;
+        state.approvers = (state.approvers || []).filter(x => x.id !== apId);
+        const cfg = getApprovalCfg();
+        Object.values(cfg.teamOverrides || {}).forEach(ov => {
+          if (ov && ov.l2ApproverId === apId) ov.l2ApproverId = "";
+          if (ov && ov.l3ApproverId === apId) ov.l3ApproverId = "";
+        });
+        (cfg.rules || []).forEach(rl => {
+          if (rl && rl.l2ApproverId === apId) rl.l2ApproverId = "";
+          if (rl && rl.l3ApproverId === apId) rl.l3ApproverId = "";
+        });
+        state.approvalConfig = normalizeApprovalConfig(cfg);
+        await persistOrgConfig();
+        toast(`Removed approver: ${ap.name}`, "warn");
+        render();
+      };
+    });
+
+    const formAddRule = document.getElementById("formAddApprovalRule");
+    if (formAddRule) {
+      formAddRule.onsubmit = async e => {
+        e.preventDefault();
+        const name = document.getElementById("arName").value.trim();
+        if (!name) return;
+        const cfg = getApprovalCfg();
+        cfg.rules.push({
+          id: `rl_${Date.now().toString(36)}`,
+          name,
+          countryId: document.getElementById("arCountry").value || "all",
+          teamId: document.getElementById("arTeam").value || "all",
+          activityType: document.getElementById("arActType").value || "all",
+          minAmount: Math.max(0, Number(document.getElementById("arMinAmt").value || 0)),
+          lines: Number(document.getElementById("arLines").value) || 1,
+          l2ApproverId: document.getElementById("arL2").value || "",
+          l3ApproverId: document.getElementById("arL3").value || ""
+        });
+        state.approvalConfig = normalizeApprovalConfig(cfg);
+        await persistOrgConfig();
+        toast(`Added approval rule: ${name}`);
+        render();
+      };
+    }
+
+    el.querySelectorAll("[data-rule-up]").forEach(btn => {
+      btn.onclick = async () => {
+        const idx = Number(btn.dataset.ruleUp);
+        const cfg = getApprovalCfg();
+        if (idx > 0 && idx < cfg.rules.length) {
+          const tmp = cfg.rules[idx - 1];
+          cfg.rules[idx - 1] = cfg.rules[idx];
+          cfg.rules[idx] = tmp;
+          state.approvalConfig = normalizeApprovalConfig(cfg);
+          await persistOrgConfig();
+          render();
+        }
+      };
+    });
+
+    el.querySelectorAll("[data-del-rule]").forEach(btn => {
+      btn.onclick = async () => {
+        const rid = btn.dataset.delRule;
+        const cfg = getApprovalCfg();
+        cfg.rules = cfg.rules.filter(r => r.id !== rid);
+        state.approvalConfig = normalizeApprovalConfig(cfg);
+        await persistOrgConfig();
+        toast("Approval rule removed.", "warn");
+        render();
+      };
+    });
+
     // Edit & Delete Teams / Managers
     el.querySelectorAll("[data-edit-team]").forEach(btn => {
       btn.onclick = () => {
         const team = getTeam(btn.dataset.editTeam);
         if (!team) return;
         const mgr = getManager(team.managerId);
+        const curOv = getApprovalCfg().teamOverrides?.[team.id] || {};
         openModal(
           `Edit Team & Manager — ${team.name}`,
           `<form id="formEditTeam">
@@ -9563,6 +10159,20 @@ import {
               <div class="form-field"><label>Manager Emp ID</label><input type="text" id="etManagerEmpId" value="${escHtml(mgr?.empId || "")}" placeholder="e.g., NCAMA2P16" /></div>
               <div class="form-field"><label>Manager HQ City</label><input type="text" id="etManagerHq" value="${escHtml(mgr?.hq || "")}" placeholder="e.g., Yaounde" /></div>
               <div class="form-field"><label>Manager Email (Approver)</label><input type="email" id="etManagerEmail" value="${escHtml(mgr?.email || "")}" placeholder="approver@company.com" /></div>
+              <div class="form-field"><label>Team Approval Lines</label>
+                <select id="etApLines">
+                  <option value="" ${!curOv.lines ? "selected" : ""}>Use Default (${getApprovalCfg().defaultLines}-Line)</option>
+                  <option value="1" ${Number(curOv.lines) === 1 ? "selected" : ""}>1 Line</option>
+                  <option value="2" ${Number(curOv.lines) === 2 ? "selected" : ""}>2 Lines</option>
+                  <option value="3" ${Number(curOv.lines) === 3 ? "selected" : ""}>3 Lines</option>
+                </select>
+              </div>
+              <div class="form-field"><label>Line 2 Approver (Optional)</label>
+                <select id="etL2"><option value="">(None / Any L2)</option>${(state.approvers || []).filter(ap => Number(ap.level) === 2).map(ap => `<option value="${ap.id}" ${curOv.l2ApproverId === ap.id ? "selected" : ""}>${escHtml(ap.name)}</option>`).join("")}</select>
+              </div>
+              <div class="form-field full"><label>Line 3 Approver (Optional)</label>
+                <select id="etL3"><option value="">(None / Any L3)</option>${(state.approvers || []).filter(ap => Number(ap.level) === 3).map(ap => `<option value="${ap.id}" ${curOv.l3ApproverId === ap.id ? "selected" : ""}>${escHtml(ap.name)}</option>`).join("")}</select>
+              </div>
             </div>
           </form>`,
           `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
@@ -9589,6 +10199,15 @@ import {
           if (countryChanged) {
             state.reps.forEach(r => { if (r.teamId === team.id) r.countryId = newCid; });
           }
+          const cfg = getApprovalCfg();
+          if (!cfg.teamOverrides) cfg.teamOverrides = {};
+          const selLines = document.getElementById("etApLines").value;
+          cfg.teamOverrides[team.id] = {
+            lines: selLines ? Number(selLines) : "",
+            l2ApproverId: document.getElementById("etL2").value || "",
+            l3ApproverId: document.getElementById("etL3").value || ""
+          };
+          state.approvalConfig = normalizeApprovalConfig(cfg);
           await persistOrgConfig();
           closeModal();
           toast(`Updated team "${newTname}" (${newMname}).`);
@@ -10092,6 +10711,13 @@ import {
     const syncUrActor = () => {
       if (urRole.value === "admin" || urRole.value === "finance") {
         urActorWrap.style.display = "none";
+      } else if (urRole.value === "l2" || urRole.value === "l3") {
+        const lv = urRole.value === "l3" ? 3 : 2;
+        const aps = (state.approvers || []).filter(ap => Number(ap.level) === lv);
+        urActorWrap.style.display = "flex";
+        urActor.innerHTML = aps.length
+          ? aps.map(ap => `<option value="${ap.id}">${escHtml(ap.name)} (L${lv})</option>`).join("")
+          : `<option value="">(Add L${lv} Approver first)</option>`;
       } else if (urRole.value === "manager") {
         urActorWrap.style.display = "flex";
         urActor.innerHTML = state.managers.map(m => `<option value="${m.id}">${escHtml(m.name)} (${escHtml(getTeam(m.teamId)?.name)})</option>`).join("");
@@ -10193,6 +10819,14 @@ import {
       if (clRole.value === "admin" || clRole.value === "finance") {
         clActorWrap.style.display = "none";
         clLoginId.value = suggestLoginId(clRole.value, null);
+      } else if (clRole.value === "l2" || clRole.value === "l3") {
+        const lv = clRole.value === "l3" ? 3 : 2;
+        const aps = (state.approvers || []).filter(ap => Number(ap.level) === lv);
+        clActorWrap.style.display = "flex";
+        clActor.innerHTML = aps.length
+          ? aps.map(ap => `<option value="${ap.id}">${escHtml(ap.name)} (L${lv})</option>`).join("")
+          : `<option value="">(Add L${lv} Approver in Hierarchy Card first)</option>`;
+        clLoginId.value = suggestLoginId(clRole.value, getApprover(clActor.value));
       } else if (clRole.value === "manager") {
         clActorWrap.style.display = "flex";
         clActor.innerHTML = state.managers.map(m => `<option value="${m.id}">${escHtml(m.name)}${m.empId ? ` (${escHtml(m.empId)})` : ""}</option>`).join("");
@@ -10208,7 +10842,9 @@ import {
       syncClActorAndId();
       clRole.onchange = syncClActorAndId;
       clActor.onchange = () => {
-        const person = clRole.value === "manager" ? getManager(clActor.value) : getRep(clActor.value);
+        const person = (clRole.value === "l2" || clRole.value === "l3") ? getApprover(clActor.value)
+          : clRole.value === "manager" ? getManager(clActor.value)
+          : getRep(clActor.value);
         clLoginId.value = suggestLoginId(clRole.value, person);
       };
       btnGenPass.onclick = () => { clPass.value = generateStrongPassword(); };
@@ -10246,6 +10882,7 @@ import {
           };
           await persistOrgConfig();
           const who = role === "manager" ? (getManager(actorId)?.name || actorId)
+                    : (role === "l2" || role === "l3") ? (getApprover(actorId)?.name || actorId)
                     : role === "rep" ? (getRep(actorId)?.name || actorId)
                     : role === "finance" ? "Finance Team (All Countries)"
                     : "Admin (All Countries)";
@@ -10441,16 +11078,19 @@ import {
       const q = (loginSearch?.value || "").trim().toLowerCase();
       const rf = loginRoleFilter?.value || "all";
       const allEntries = Object.entries(state.appLogins || {}).sort((a, b) => {
-        const order = { admin: 0, finance: 1, manager: 2, rep: 3 };
+        const order = { admin: 0, finance: 1, l3: 2, l2: 3, manager: 4, rep: 5 };
         const diff = (order[a[1].role] ?? 9) - (order[b[1].role] ?? 9);
         return diff !== 0 ? diff : String(a[1].loginId || a[0]).localeCompare(String(b[1].loginId || b[0]));
       });
       if (loginTotalCount) loginTotalCount.textContent = String(allEntries.length);
       const rows = allEntries.map(([key, v]) => {
-        const person = v.role === "manager" ? getManager(v.actorId) : v.role === "rep" ? getRep(v.actorId) : null;
+        const person = (v.role === "l2" || v.role === "l3") ? getApprover(v.actorId)
+          : v.role === "manager" ? getManager(v.actorId)
+          : v.role === "rep" ? getRep(v.actorId)
+          : null;
         const name = v.role === "admin" ? "Admin (All Countries)" : v.role === "finance" ? "Finance Team (All Countries)" : (person?.name || v.actorId || "—");
-        const team = v.role === "admin" ? "All Teams" : v.role === "finance" ? "Bill Audit & Approval" : (getTeam(person?.teamId)?.name || "");
-        const country = (v.role === "admin" || v.role === "finance") ? "" : (getCountry(person?.countryId)?.name || "");
+        const team = v.role === "admin" ? "All Teams" : v.role === "finance" ? "Bill Audit & Approval" : (v.role === "l2" || v.role === "l3") ? (person?.designation || `Line ${v.role === "l3" ? 3 : 2} Approver`) : (getTeam(person?.teamId)?.name || "");
+        const country = (v.role === "admin" || v.role === "finance") ? "" : (v.role === "l2" || v.role === "l3") ? (person?.countryId && person.countryId !== "all" ? (getCountry(person.countryId)?.name || "") : "All Countries") : (getCountry(person?.countryId)?.name || "");
         return { key, v, name, team, country };
       }).filter(item => {
         if (rf !== "all" && item.v.role !== rf) return false;
@@ -10465,7 +11105,7 @@ import {
 
       appLoginsTbody.innerHTML = rows.map(({ key, v, name, team, country }) => {
         const isActive = v.active !== false;
-        const roleBadge = v.role === "admin" ? "badge-slate" : v.role === "finance" ? "badge-pending" : v.role === "manager" ? "badge-blue" : "badge-teal";
+        const roleBadge = v.role === "admin" ? "badge-slate" : v.role === "finance" ? "badge-pending" : v.role === "l3" ? "badge-rejected" : (v.role === "l2" || v.role === "manager") ? "badge-blue" : "badge-teal";
         const prof = getProfileRecord(key);
         const avHtml = prof.photo
           ? `<span class="profile-avatar-sm"><img src="${escHtml(prof.photo)}" alt="" /></span>`
@@ -10494,7 +11134,10 @@ import {
           const key = btn.dataset.resetLogin;
           const entry = state.appLogins?.[key];
           if (!entry) return;
-          const person = entry.role === "manager" ? getManager(entry.actorId) : entry.role === "rep" ? getRep(entry.actorId) : null;
+          const person = (entry.role === "l2" || entry.role === "l3") ? getApprover(entry.actorId)
+            : entry.role === "manager" ? getManager(entry.actorId)
+            : entry.role === "rep" ? getRep(entry.actorId)
+            : null;
           const who = entry.role === "admin" ? "Admin (All Countries)" : entry.role === "finance" ? "Finance Team (All Countries)" : (person?.name || entry.actorId);
           openModal(
             `Reset Password — ${entry.loginId || key}`,
@@ -10913,6 +11556,13 @@ import {
         ui.chartLevel = "country";
         ui.view = "approvals";
         ui.approvalTab = "finance_pending";
+      } else if (ui.role === "l2" || ui.role === "l3") {
+        const lv = ui.role === "l3" ? 3 : 2;
+        const aps = (state.approvers || []).filter(ap => Number(ap.level) === lv);
+        ui.actorId = aps[0]?.id || null;
+        ui.chartLevel = "team";
+        ui.view = "approvals";
+        ui.approvalTab = ui.role === "l2" ? "pending_l2" : "pending_l3";
       } else if (ui.role === "manager") {
         ui.actorId = state.managers[0]?.id;
         ui.chartLevel = "rep";
