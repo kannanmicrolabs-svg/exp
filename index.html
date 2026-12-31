@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#002654" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="application-name" content="Micro Labs CRM" />
+<link rel="icon" id="appFavicon" type="image/png" />
+<link rel="apple-touch-icon" id="appAppleIcon" />
+<link rel="manifest" id="appManifest" />
 <title>Micro Labs CRM</title>
 <style>
   :root {
@@ -505,26 +513,136 @@
   .flex-center { display: flex; align-items: center; gap: 8px; }
   .flex-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
+  /* Android Touch Ergonomics & Mobile Navigation */
+  html { -webkit-tap-highlight-color: rgba(0, 35, 149, 0.14); overflow-x: hidden; }
+  body { overflow-x: hidden; }
+  .main, .content { max-width: 100%; }
+  button, a, input, select, textarea { touch-action: manipulation; }
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  .mob-filter-toggle { display: none; }
+  .install-app-btn {
+    width: 100%; margin-bottom: 10px; padding: 8px 10px; border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.42); background: rgba(255,255,255,0.10);
+    color: #ffffff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    text-align: center;
+  }
+  .install-app-btn:hover { background: rgba(255,255,255,0.18); }
+  .sidebar-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(11, 22, 51, 0.52); z-index: 25;
+  }
+  .sidebar-backdrop.open { display: block; }
+  .mobile-bottom-nav { display: none; }
+  .mob-nav-btn {
+    flex: 1; min-width: 0; min-height: 54px; border: none; border-top: 3px solid transparent;
+    background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 700;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    position: relative; cursor: pointer; padding: 6px 2px; font-family: inherit;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .mob-nav-btn.active { color: var(--primary); border-top-color: var(--red); background: var(--primary-soft); }
+  .mob-badge {
+    position: absolute; top: 4px; right: calc(50% - 22px); background: var(--red); color: #ffffff;
+    font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 99px; line-height: 1.2;
+  }
+
   /* Responsive */
   @media (max-width: 1180px) {
     .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .grid-2 { grid-template-columns: 1fr; }
   }
   @media (max-width: 900px) {
-    .sidebar { position: fixed; left: 0; transform: translateX(-100%); }
-    .sidebar.open { transform: translateX(0); }
-    .mobile-menu-btn { display: inline-flex; }
+    .sidebar { position: fixed; left: 0; top: 0; bottom: 0; height: 100dvh; z-index: 30; transform: translateX(-100%); max-width: 82vw; padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .sidebar.open { transform: translateX(0); box-shadow: 4px 0 24px rgba(0, 38, 84, 0.28); }
+    .mobile-menu-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; }
+    .mob-filter-toggle {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); margin-bottom: 10px;
+    }
+    .filter-bar.mob-collapsed { display: none; }
+    .expand-inner { padding: 10px 10px 12px 12px; }
+    .mobile-bottom-nav {
+      display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 24;
+      background: #ffffff; border-top: 1px solid var(--border-strong);
+      padding: 0 2px env(safe-area-inset-bottom, 0px);
+      box-shadow: 0 -2px 10px rgba(0, 38, 84, 0.08);
+    }
+    .mobile-bottom-nav.hidden { display: none !important; }
     .grid-equal { grid-template-columns: 1fr; }
-    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .balance-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .balance-strip { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; padding: 14px !important; gap: 10px !important; }
+    .bal-item strong { font-size: 16px; }
     .approval-grid { grid-template-columns: 1fr; }
-    .form-grid, .upload-grid { grid-template-columns: 1fr; }
-    .content { padding: 14px; }
-    .topbar { padding: 10px 14px; }
+    .form-grid, .upload-grid { grid-template-columns: 1fr !important; }
+    .form-grid > .btn, .form-grid > button { width: 100%; justify-content: center; }
+    .form-field input, .form-field select, .form-field textarea, .filter-group select, .filter-group input, .actor-select {
+      font-size: 16px; min-height: 44px;
+    }
+    .btn { min-height: 42px; padding: 9px 14px; font-size: 13.5px; }
+    .btn-sm { min-height: 36px; padding: 7px 11px; font-size: 12.5px; }
+    .combo-item { min-height: 44px; padding: 10px 12px; font-size: 14px; }
+    .tabs { overflow-x: auto; max-width: 100%; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
+    .tab-btn { min-height: 38px; padding: 7px 12px; white-space: nowrap; flex-shrink: 0; }
+    .content { padding: 12px 12px calc(80px + env(safe-area-inset-bottom, 0px)) 12px; }
+    .topbar { padding: 10px 12px; }
+    .modal { max-height: 92dvh; }
+    .drawer { height: 100dvh; padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .toast-wrap { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; }
+    .toast { width: 100%; }
+  }
+  @media (max-width: 640px) {
+    .topbar { padding: 9px 12px; gap: 8px; }
+    .page-title { font-size: 15.5px; line-height: 1.25; }
+    .page-sub { display: none; }
+    .topbar-right { gap: 6px; width: 100%; justify-content: space-between; }
+    .role-switcher { overflow-x: auto; max-width: 100%; }
+    .role-pill { padding: 6px 8px; font-size: 11.5px; white-space: nowrap; }
+    .auth-chip { max-width: 155px; padding: 5px 8px; }
+    .filter-bar { padding: 10px 12px; gap: 8px; }
+    .filter-group { flex: 1 1 100%; min-width: 0; }
+    .card-header { padding: 12px 14px; flex-wrap: wrap; gap: 8px; }
+    .card-header > .flex-center { width: 100%; }
+    .card-body { padding: 14px; }
+    th, td { padding: 8px 8px; font-size: 12.5px; }
+    .approval-head { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .approval-head > div:last-child { text-align: left !important; }
+    #loginSearch, #repManageSearch, #fFundSearch { width: 100% !important; min-width: 0 !important; }
+    .kpi-card { padding: 13px 14px; }
+    .kpi-val { font-size: 18px; }
+    .detail-meta-grid { grid-template-columns: 1fr !important; }
+    .photo-pair { grid-template-columns: 1fr; }
+    .modal-backdrop { padding: 0; align-items: flex-end; }
+    .modal { max-height: 92dvh; border-radius: 14px 14px 0 0; }
+    .modal-head { padding: 14px 16px; }
+    .modal-body { padding: 14px 16px; }
+    .modal-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); flex-wrap: wrap; }
+    .modal-foot .btn { flex: 1 1 auto; justify-content: center; }
+    .approval-foot { flex-wrap: wrap; }
+    .approval-foot .btn { flex: 1 1 auto; justify-content: center; }
+    .upload-actions { flex-direction: column; align-items: stretch; }
+    .upload-actions .btn { width: 100%; justify-content: center; }
+    #formSubmitAct button[type="submit"] { width: 100%; justify-content: center; min-height: 48px; font-size: 15px; }
+  }
+  body.auth-gate-active .sidebar,
+  body.auth-gate-active .topbar,
+  body.auth-gate-active .mobile-bottom-nav,
+  body.auth-gate-active .sidebar-backdrop { display: none !important; }
+  body.auth-gate-active .app-shell { justify-content: center; }
+  body.auth-gate-active .main { max-width: 100%; }
+  body.auth-gate-active .content {
+    padding: 28px 16px; min-height: calc(100vh - 4px);
+    display: flex; align-items: center; justify-content: center;
+  }
+  @media (max-width: 640px) {
+    body.auth-gate-active .content {
+      min-height: calc(100dvh - 4px);
+      align-items: flex-start;
+      padding-top: 24px;
+    }
   }
 </style>
 </head>
-<body>
+<body class="auth-gate-active">
 <div class="tricolor-bar" aria-hidden="true"><span style="flex:1;background:#002395;"></span><span style="flex:1;background:#ffffff;"></span><span style="flex:1;background:#ED2939;"></span></div>
 <div class="app-shell">
   <!-- Sidebar -->
@@ -572,12 +690,14 @@
       </button>
     </nav>
     <div class="sidebar-foot">
+      <button type="button" class="install-app-btn" id="btnInstallApp">Install Android App</button>
       <button type="button" class="cloud-status-btn" id="sidebarFootStatus" title="Click for Firebase sync details">
         <span class="dot connecting"></span><span>Connecting to Firebase…</span>
       </button>
       <div style="margin-top:4px; color:#9fb4d6;" id="sidebarMeta">4 Countries · 14 Teams · 100 Reps</div>
     </div>
   </aside>
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
   <!-- Main -->
   <div class="main">
@@ -607,9 +727,28 @@
       </div>
     </header>
 
-    <main class="content" id="viewContainer"></main>
+    <main class="content" id="viewContainer">
+      <div class="card" style="max-width:440px; width:100%; margin:0 auto; text-align:center;">
+        <div class="card-body" style="padding:32px 24px;">
+          <h2 style="margin:0 0 6px; color:var(--primary-text);">Micro Labs CRM</h2>
+          <p class="small muted" style="margin:0 0 16px;">Connecting to secure sign-in… If you are offline, connect to the internet and reload.</p>
+          <button type="button" class="btn btn-primary" onclick="location.reload()">Reload</button>
+        </div>
+      </div>
+    </main>
   </div>
 </div>
+
+<!-- Android / Mobile Bottom Navigation -->
+<nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Mobile Navigation">
+  <button type="button" class="mob-nav-btn active" data-mob-view="dashboard"><span class="mob-lbl">Home</span></button>
+  <button type="button" class="mob-nav-btn" data-mob-view="submit"><span class="mob-lbl">Submit</span></button>
+  <button type="button" class="mob-nav-btn" data-mob-view="approvals"><span class="mob-lbl">Audit</span><span class="mob-badge" id="mobPendingBadge" style="display:none;">0</span></button>
+  <button type="button" class="mob-nav-btn" data-mob-view="funds"><span class="mob-lbl">Funds</span></button>
+  <button type="button" class="mob-nav-btn" data-mob-view="reports"><span class="mob-lbl">Reports</span></button>
+  <button type="button" class="mob-nav-btn" data-mob-view="profile"><span class="mob-lbl">Profile</span></button>
+  <button type="button" class="mob-nav-btn" id="mobMoreBtn"><span class="mob-lbl">More</span></button>
+</nav>
 
 <!-- Chart Tooltip -->
 <div class="chart-tooltip" id="chartTooltip"></div>
@@ -652,7 +791,7 @@ import {
   getStorage, ref as storageRef, uploadString, getDownloadURL
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
 import {
-  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged
+  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 
 (() => {
@@ -662,6 +801,28 @@ import {
   const BRAND_LOGO_50Y = "data:image/webp;base64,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";
   document.querySelectorAll(".js-logo-ml").forEach(img => { img.src = BRAND_LOGO_ML; });
   document.querySelectorAll(".js-logo-50y").forEach(img => { img.src = BRAND_LOGO_50Y; });
+  try {
+    const fav = document.getElementById("appFavicon");
+    const appleIc = document.getElementById("appAppleIcon");
+    if (fav) fav.href = BRAND_LOGO_ML;
+    if (appleIc) appleIc.href = BRAND_LOGO_ML;
+    const manEl = document.getElementById("appManifest");
+    if (manEl && typeof Blob !== "undefined" && URL?.createObjectURL) {
+      const manifestObj = {
+        name: "Micro Labs CRM",
+        short_name: "Micro Labs CRM",
+        start_url: location.href,
+        display: "standalone",
+        background_color: "#ffffff",
+        theme_color: "#002654",
+        icons: [
+          { src: BRAND_LOGO_ML, sizes: "192x192", type: "image/png" },
+          { src: BRAND_LOGO_ML, sizes: "512x512", type: "image/png" }
+        ]
+      };
+      manEl.href = URL.createObjectURL(new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" }));
+    }
+  } catch (e) { /* ignore */ }
 
   const STORAGE_KEY = "pharmacrm_expense_model_v3";
   const LANG_KEY = "pharmacrm_lang_v1";
@@ -683,6 +844,14 @@ import {
     "Countries, Teams & Activities": "Pays, Équipes & Activités",
     "Countries, Teams & Activity List": "Pays, Équipes & Liste d'Activités",
     "Overview": "Vue d'ensemble",
+    "Take Photo (Camera)": "Prendre Photo (Caméra)",
+    "Home": "Accueil",
+    "Submit": "Soumettre",
+    "Audit": "Audit",
+    "Funds": "Fonds",
+    "Reports": "Rapports",
+    "Profile": "Profil",
+    "More": "Plus",
     "Operations": "Opérations",
     "Configuration": "Configuration",
     "Admin": "Admin",
@@ -1238,10 +1407,37 @@ import {
     "Specialty is mandatory for Doctor activity.": "La spécialité est obligatoire pour une activité Médecin.",
     "Hospital / Clinic Name is mandatory for Doctor activity.": "Le nom de l'hôpital / clinique est obligatoire pour une activité Médecin.",
     "Please add at least 1 doctor (with Doctor Name, Specialty, and Hospital / Clinic Name) for Doctor activity.": "Ajoutez au moins 1 médecin (Nom, Spécialité et Hôpital / Clinique) pour une activité Médecin.",
-    "Every doctor row must include Doctor Name, Specialty, and Hospital / Clinic Name for Doctor activity.": "Chaque médecin doit inclure Nom, Spécialité et Hôpital / Clinique pour une activité Médecin."
+    "Every doctor row must include Doctor Name, Specialty, and Hospital / Clinic Name for Doctor activity.": "Chaque médecin doit inclure Nom, Spécialité et Hôpital / Clinique pour une activité Médecin.",
+    "Connecting to Micro Labs CRM…": "Connexion à Micro Labs CRM…",
+    "Checking secure sign-in…": "Vérification de la connexion sécurisée…",
+    "No Internet Connection": "Aucune Connexion Internet",
+    "Please connect to the internet to sign in to Micro Labs CRM.": "Veuillez vous connecter à Internet pour accéder à Micro Labs CRM.",
+    "Automatic reconnect is active — this page will open Sign In once internet returns.": "Reconnexion automatique active — la page de connexion s'ouvrira dès le retour d'Internet.",
+    "Retry Connection": "Réessayer",
+    "Reload": "Recharger",
+    "Admin Forgot Password? (Email Reset)": "Admin : Mot de passe oublié ? (Email)",
+    "Admin Forgot Password (Email Reset)": "Admin — Mot de passe oublié (Email)",
+    "Admin Recovery Email": "Email de Récupération Admin",
+    "Send Reset Email": "Envoyer l'Email de Réinitialisation",
+    "Save Admin Recovery Email": "Enregistrer l'Email Admin",
+    "Send Test Reset Email": "Envoyer un Email Test",
+    "Admin Forgot Password — Recovery Email": "Récupération Admin — Email de Secours",
+    "Reps, Managers & Finance: Contact Admin to reset your password.": "Délégués, Managers & Finance : Contactez l'Admin pour réinitialiser votre mot de passe.",
+    "Only an authorized Admin recovery email can reset passwords here. Reps, Managers, and Finance must contact Admin.": "Seul l'email de récupération Admin autorisé peut réinitialiser un mot de passe ici. Délégués, Managers et Finance doivent contacter l'Admin.",
+    "Admin-only password recovery via Firebase email. Reps, Managers, and Finance cannot reset passwords here and must contact Admin.": "Récupération Admin uniquement via email Firebase. Délégués, Managers et Finance ne peuvent pas réinitialiser ici.",
+    "Register your Admin email so only you can reset your password via email from the Sign-In screen. Reps, Managers, and Finance cannot use email reset.": "Enregistrez votre email Admin pour réinitialiser votre mot de passe par email depuis l'écran de connexion. Les autres rôles ne peuvent pas l'utiliser.",
+    "Not Set": "Non défini",
+    "Install Android App": "Installer l'App Android",
+    "Add to Android Home Screen": "Ajouter à l'écran d'accueil Android",
+    "Filters": "Filtres",
+    "Show Filters": "Afficher les Filtres",
+    "Hide Filters": "Masquer les Filtres",
+    "Open Chrome menu (⋮) → tap Add to Home screen → tap Install.": "Ouvrez le menu Chrome (⋮) → appuyez sur Ajouter à l'écran d'accueil → Installer."
   };
 
   const FR_PATTERNS = [
+    [/^Filters \((\d+)\) · (Show|Hide)$/, "Filtres ($1) · $2"],
+    [/^Configured: (.+)$/, "Configuré : $1"],
     [/^Products & Confidential Unit Values \(EUR\) \((\d+)\)$/, "Produits & Valeurs Unitaires Confidentielles (EUR) ($1)"],
     [/^Stakeholder Types \((\d+)\)$/, "Types d'Interlocuteurs ($1)"],
     [/^Master ID: (.+)$/, "ID Liste : $1"],
@@ -1412,6 +1608,7 @@ import {
 
   let fbApp = null, db = null, storage = null, auth = null, secondaryApp = null, secondaryAuth = null;
   let cloudStatus = "connecting"; // connecting | live | error
+  let orgSyncedFromCloud = false;
   let cloudError = "";
   let authUser = null;
   let storageHintShown = false;
@@ -2055,7 +2252,8 @@ import {
       userRoles: {},
       appLogins: {},
       profiles: {},
-      requireAuth: false,
+      adminRecoveryEmail: "",
+      requireAuth: true,
       emailjs: { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true },
       agencyReceipts: [],
       allocations, distributions, repReports, activities
@@ -2073,7 +2271,8 @@ import {
     if (!s.userRoles || typeof s.userRoles !== "object") s.userRoles = {};
     if (!s.appLogins || typeof s.appLogins !== "object") s.appLogins = {};
     if (!s.profiles || typeof s.profiles !== "object") s.profiles = {};
-    if (typeof s.requireAuth !== "boolean") s.requireAuth = false;
+    if (typeof s.adminRecoveryEmail !== "string") s.adminRecoveryEmail = "";
+    if (typeof s.requireAuth !== "boolean") s.requireAuth = true;
     if (!s.emailjs || typeof s.emailjs !== "object") {
       s.emailjs = { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true };
     } else {
@@ -2135,6 +2334,7 @@ import {
     const msg = err?.message || String(err || "Unknown error");
     cloudError = code ? `${code}: ${msg}` : msg;
     updateCloudBadge();
+    if (!orgSyncedFromCloud) render();
   }
 
   function showCloudStatusModal() {
@@ -2208,6 +2408,7 @@ import {
       products: Array.isArray(s.products) ? s.products : [],
       userRoles: s.userRoles || {},
       appLogins: s.appLogins || {},
+      adminRecoveryEmail: String(s.adminRecoveryEmail || "").trim().toLowerCase(),
       requireAuth: Boolean(s.requireAuth),
       emailjs: s.emailjs || { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true }
     };
@@ -2240,36 +2441,42 @@ import {
     unsubs = [];
   }
 
+  function applyOrgDocData(d) {
+    if (!d || typeof d !== "object") return;
+    if (Array.isArray(d.countries)) state.countries = d.countries;
+    if (Array.isArray(d.teams)) state.teams = d.teams;
+    if (Array.isArray(d.managers)) state.managers = d.managers;
+    if (Array.isArray(d.reps)) state.reps = d.reps;
+    if (Array.isArray(d.agencies) && d.agencies.length) state.agencies = d.agencies;
+    if (Array.isArray(d.activityTypes)) state.activityTypes = d.activityTypes;
+    if (Array.isArray(d.stakeholderTypes) && d.stakeholderTypes.length) state.stakeholderTypes = d.stakeholderTypes;
+    if (Array.isArray(d.specialties)) state.specialties = d.specialties;
+    if (Array.isArray(d.products)) state.products = d.products;
+    if (d.userRoles && typeof d.userRoles === "object") state.userRoles = d.userRoles;
+    if (d.appLogins && typeof d.appLogins === "object") state.appLogins = d.appLogins;
+    if (typeof d.adminRecoveryEmail === "string") state.adminRecoveryEmail = d.adminRecoveryEmail.trim().toLowerCase();
+    if (typeof d.requireAuth === "boolean") state.requireAuth = d.requireAuth;
+    if (d.emailjs && typeof d.emailjs === "object") {
+      state.emailjs = {
+        enabled: Boolean(d.emailjs.enabled),
+        serviceId: String(d.emailjs.serviceId || ""),
+        templateId: String(d.emailjs.templateId || ""),
+        publicKey: String(d.emailjs.publicKey || ""),
+        autoSendOnSubmit: d.emailjs.autoSendOnSubmit !== false
+      };
+    }
+    orgSyncedFromCloud = true;
+    applyAuthRoleBinding();
+    saveState();
+  }
+
   function attachRealtimeListeners() {
     clearRealtimeListeners();
     const onErr = err => setCloudError(err);
 
     unsubs.push(onSnapshot(doc(db, "config", "org"), snap => {
       if (!snap.exists()) return;
-      const d = snap.data();
-      if (Array.isArray(d.countries)) state.countries = d.countries;
-      if (Array.isArray(d.teams)) state.teams = d.teams;
-      if (Array.isArray(d.managers)) state.managers = d.managers;
-      if (Array.isArray(d.reps)) state.reps = d.reps;
-      if (Array.isArray(d.agencies) && d.agencies.length) state.agencies = d.agencies;
-      if (Array.isArray(d.activityTypes)) state.activityTypes = d.activityTypes;
-      if (Array.isArray(d.stakeholderTypes) && d.stakeholderTypes.length) state.stakeholderTypes = d.stakeholderTypes;
-      if (Array.isArray(d.specialties)) state.specialties = d.specialties;
-      if (Array.isArray(d.products)) state.products = d.products;
-      if (d.userRoles && typeof d.userRoles === "object") state.userRoles = d.userRoles;
-      if (d.appLogins && typeof d.appLogins === "object") state.appLogins = d.appLogins;
-      if (typeof d.requireAuth === "boolean") state.requireAuth = d.requireAuth;
-      if (d.emailjs && typeof d.emailjs === "object") {
-        state.emailjs = {
-          enabled: Boolean(d.emailjs.enabled),
-          serviceId: String(d.emailjs.serviceId || ""),
-          templateId: String(d.emailjs.templateId || ""),
-          publicKey: String(d.emailjs.publicKey || ""),
-          autoSendOnSubmit: d.emailjs.autoSendOnSubmit !== false
-        };
-      }
-      applyAuthRoleBinding();
-      saveState();
+      applyOrgDocData(snap.data());
       cloudStatus = "live"; cloudError = "";
       updateCloudBadge();
       safeCloudRender();
@@ -2335,17 +2542,29 @@ import {
       updateCloudBadge();
       return;
     }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setCloudError(new Error("No internet connection."));
+      return;
+    }
     cloudStatus = "connecting";
     cloudError = "";
     updateCloudBadge();
+    render();
     try {
-      const orgSnap = await getDoc(doc(db, "config", "org"));
-      if (!orgSnap.exists()) {
+      const orgSnap = await Promise.race([
+        getDoc(doc(db, "config", "org")),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("Connection timed out — check your internet connection.")), 10000))
+      ]);
+      if (orgSnap.exists()) {
+        applyOrgDocData(orgSnap.data());
+      } else {
         await seedFirestoreFromState(state);
+        orgSyncedFromCloud = true;
       }
       fbReadyForWrites = true;
       cloudStatus = "live";
       updateCloudBadge();
+      render();
       attachRealtimeListeners();
     } catch (err) {
       setCloudError(err);
@@ -2910,6 +3129,7 @@ import {
     fresh.userRoles = state.userRoles || {};
     fresh.appLogins = state.appLogins || {};
     fresh.profiles = state.profiles || {};
+    fresh.adminRecoveryEmail = state.adminRecoveryEmail || "";
     fresh.specialties = Array.isArray(state.specialties) ? state.specialties : [];
     fresh.stakeholderTypes = (state.stakeholderTypes && state.stakeholderTypes.length) ? state.stakeholderTypes : [...DEFAULT_STAKEHOLDER_TYPES];
     fresh.products = Array.isArray(state.products) ? state.products : [];
@@ -3121,7 +3341,92 @@ import {
   function getMappedRoleForUser(user) {
     if (!user || !user.email) return null;
     const key = user.email.trim().toLowerCase();
-    return state.userRoles?.[key] || null;
+    if (state.userRoles?.[key]) return state.userRoles[key];
+    if (state.adminRecoveryEmail && key === state.adminRecoveryEmail.trim().toLowerCase()) {
+      return { role: "admin", actorId: null };
+    }
+    return null;
+  }
+
+  function isAllowedAdminRecoveryEmail(email) {
+    const key = String(email || "").trim().toLowerCase();
+    if (!key || !key.includes("@")) return false;
+    if (state.userRoles?.[key]?.role === "admin") return true;
+    if (state.adminRecoveryEmail && key === state.adminRecoveryEmail.trim().toLowerCase()) return true;
+    return false;
+  }
+
+  function hasAnyAdminRecoveryEmail() {
+    return Boolean(state.adminRecoveryEmail || Object.values(state.userRoles || {}).some(v => v && v.role === "admin"));
+  }
+
+  function openAdminForgotPasswordModal() {
+    openModal(
+      "Admin Forgot Password (Email Reset)",
+      `<form id="formAdminForgotPw">
+        <div class="notice" style="margin-bottom:12px;">
+          <span>Admin-only password recovery via Firebase email. Reps, Managers, and Finance cannot reset passwords here and must contact Admin.</span>
+        </div>
+        <div class="form-field">
+          <label>Admin Recovery Email <span class="req">*</span></label>
+          <input type="email" id="adminResetEmailInput" required placeholder="admin@company.com" autocomplete="email" />
+        </div>
+        <div id="adminResetMsg" class="small" style="margin-top:10px; display:none;"></div>
+      </form>`,
+      `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
+       <button type="button" class="btn btn-primary" id="btnDoAdminReset">Send Reset Email</button>`
+    );
+
+    const doSend = async () => {
+      const email = (document.getElementById("adminResetEmailInput")?.value || "").trim().toLowerCase();
+      const msgEl = document.getElementById("adminResetMsg");
+      const btn = document.getElementById("btnDoAdminReset");
+      msgEl.style.display = "block";
+      msgEl.style.color = "var(--rose)";
+      msgEl.className = "small";
+      if (!email || !email.includes("@")) {
+        msgEl.textContent = currentLang === "fr" ? "Veuillez saisir une adresse email valide." : "Please enter a valid email address.";
+        return;
+      }
+      if (!isAllowedAdminRecoveryEmail(email)) {
+        msgEl.textContent = trText("Only an authorized Admin recovery email can reset passwords here. Reps, Managers, and Finance must contact Admin.");
+        return;
+      }
+      if (!auth) {
+        msgEl.textContent = "Firebase Authentication is not ready. Check your internet connection.";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = currentLang === "fr" ? "Envoi…" : "Sending…";
+      try {
+        await sendPasswordResetEmail(auth, email);
+        msgEl.className = "notice";
+        msgEl.style.color = "";
+        msgEl.style.marginTop = "10px";
+        msgEl.innerHTML = currentLang === "fr"
+          ? `<span><strong>✓ Email envoyé à ${escHtml(email)} !</strong> Ouvrez le lien dans votre boîte de réception (vérifiez aussi les spams) pour définir un nouveau mot de passe, puis connectez-vous ici avec cet email.</span>`
+          : `<span><strong>✓ Password reset email sent to ${escHtml(email)}!</strong> Open the link in your inbox (check Spam/Junk if needed) to set a new password, then return here and Sign In with your Admin Email + new password.</span>`;
+      } catch (err) {
+        const code = err?.code || "";
+        msgEl.className = "small";
+        msgEl.style.color = "var(--rose)";
+        if (code === "auth/user-not-found") {
+          msgEl.textContent = "No Firebase Auth user found for this Admin email yet. Enable Email/Password in Firebase Authentication and save your Admin Recovery Email in Settings first.";
+        } else if (code === "auth/operation-not-allowed") {
+          msgEl.textContent = "Email/Password Sign-In is disabled in Firebase Console. Enable it under Authentication → Sign-in method.";
+        } else {
+          msgEl.textContent = err?.message || "Could not send reset email.";
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = trText("Send Reset Email");
+      }
+    };
+
+    const btnSend = document.getElementById("btnDoAdminReset");
+    if (btnSend) btnSend.onclick = doSend;
+    const frm = document.getElementById("formAdminForgotPw");
+    if (frm) frm.onsubmit = e => { e.preventDefault(); doSend(); };
   }
 
   function hasActiveAdminAppLogin() {
@@ -3241,11 +3546,13 @@ import {
   }
 
   function isAccessBlockedByAuth() {
-    if (!state.requireAuth) return false;
     const sess = getActiveSession();
-    if (!sess) return "signin";
-    if (sess.unmapped) return "unmapped";
-    return false;
+    if (sess) return sess.unmapped ? "unmapped" : false;
+    if (!orgSyncedFromCloud && db) {
+      return cloudStatus === "error" ? "offline" : "connecting";
+    }
+    if (!state.requireAuth) return false;
+    return "signin";
   }
 
   function bindPasswordToggle(btnId, inputId) {
@@ -3283,11 +3590,16 @@ import {
           </div>
         </div>
         <div id="authErrMsg" class="small" style="color:var(--rose); margin-top:10px; display:none;"></div>
+        <div style="margin-top:10px; text-align:center;">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnModalAdminForgot" style="color:var(--primary); font-weight:600;">Admin Forgot Password? (Email Reset)</button>
+        </div>
       </form>`,
       `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">Cancel</button>
        <button type="button" class="btn btn-primary" id="btnDoSignIn">Sign In</button>`
     );
     bindPasswordToggle("btnToggleModalPass", "authPassInput");
+    const btnModForgot = document.getElementById("btnModalAdminForgot");
+    if (btnModForgot) btnModForgot.onclick = openAdminForgotPasswordModal;
 
     const doLogin = async () => {
       const loginId = document.getElementById("authEmailInput").value.trim();
@@ -3394,7 +3706,8 @@ import {
     searchRep: "",
     repManageCountry: "all",
     profileTargetKey: "",
-    masterDirTab: "doctors"
+    masterDirTab: "doctors",
+    mobileFiltersOpen: false
   };
 
   // Helper lookups & finance math
@@ -3697,6 +4010,43 @@ import {
     const badge = document.getElementById("pendingBadge");
     badge.textContent = pendingCount;
     badge.style.display = pendingCount > 0 ? "inline-block" : "none";
+    const mobBadge = document.getElementById("mobPendingBadge");
+    if (mobBadge) {
+      mobBadge.textContent = pendingCount;
+      mobBadge.style.display = pendingCount > 0 ? "inline-block" : "none";
+    }
+    const mobNav = document.getElementById("mobileBottomNav");
+    if (mobNav) {
+      const blockedMob = Boolean(isAccessBlockedByAuth());
+      mobNav.classList.toggle("hidden", blockedMob);
+      const mobAllowMap = {
+        rep: ["dashboard", "submit", "approvals", "funds"],
+        manager: ["dashboard", "submit", "approvals", "reports"],
+        finance: ["dashboard", "approvals", "reports", "profile"],
+        admin: ["dashboard", "submit", "approvals", "funds"]
+      };
+      const allowedMob = mobAllowMap[ui.role] || mobAllowMap.admin;
+      const mobLblMap = currentLang === "fr"
+        ? { dashboard: "Accueil", submit: "Soumettre", approvals: "Audit", funds: "Fonds", reports: "Rapports", profile: "Profil", more: "Plus" }
+        : { dashboard: "Home", submit: "Submit", approvals: "Audit", funds: "Funds", reports: "Reports", profile: "Profile", more: "More" };
+      let matchedDirect = false;
+      mobNav.querySelectorAll("[data-mob-view]").forEach(btn => {
+        const mv = btn.dataset.mobView;
+        const show = allowedMob.includes(mv);
+        btn.style.display = show ? "flex" : "none";
+        const isAct = show && mv === ui.view;
+        btn.classList.toggle("active", isAct);
+        if (isAct) matchedDirect = true;
+        const lbl = btn.querySelector(".mob-lbl");
+        if (lbl && mobLblMap[mv]) lbl.textContent = mobLblMap[mv];
+      });
+      const moreBtn = document.getElementById("mobMoreBtn");
+      if (moreBtn) {
+        moreBtn.classList.toggle("active", !matchedDirect);
+        const ml = moreBtn.querySelector(".mob-lbl");
+        if (ml) ml.textContent = mobLblMap.more;
+      }
+    }
 
     document.getElementById("sidebarMeta").textContent = currentLang === "fr"
       ? `${state.countries.length} Pays · ${state.teams.length} Équipes · ${state.reps.length} Délégués`
@@ -3846,6 +4196,39 @@ import {
     setTimeout(() => el.remove(), 3400);
   }
 
+  // Android soft-keyboard & back-button helpers
+  let deferredInstallPrompt = null;
+  function enhanceAndroidInputs(root = document) {
+    if (!root || typeof root.querySelectorAll !== "function") return;
+    root.querySelectorAll('input[type="number"]').forEach(inp => {
+      if (!inp.hasAttribute("inputmode")) {
+        inp.setAttribute("inputmode", inp.getAttribute("step") === "1" ? "numeric" : "decimal");
+      }
+    });
+    root.querySelectorAll('input[type="tel"]').forEach(inp => {
+      if (!inp.hasAttribute("inputmode")) inp.setAttribute("inputmode", "tel");
+    });
+    root.querySelectorAll('input[type="email"]').forEach(inp => {
+      if (!inp.hasAttribute("inputmode")) inp.setAttribute("inputmode", "email");
+      inp.setAttribute("autocapitalize", "none");
+      inp.setAttribute("autocorrect", "off");
+      inp.setAttribute("spellcheck", "false");
+    });
+    root.querySelectorAll("#gateLoginId, #authEmailInput, #admLoginId, #clLoginId").forEach(inp => {
+      inp.setAttribute("autocapitalize", "none");
+      inp.setAttribute("autocorrect", "off");
+      inp.setAttribute("spellcheck", "false");
+    });
+  }
+
+  function pushOverlayHistory() {
+    try {
+      if (!history.state || !history.state.crmOverlay) {
+        history.pushState({ crmOverlay: true }, "");
+      }
+    } catch (e) { /* ignore */ }
+  }
+
   // Modal helper
   function openModal(title, bodyHtml, footHtml = "", wide = false) {
     document.getElementById("modalTitle").textContent = currentLang === "fr" ? trText(title) : title;
@@ -3857,6 +4240,8 @@ import {
       translateDomToFrench(mb);
       translateDomToFrench(mf);
     }
+    enhanceAndroidInputs(mb);
+    pushOverlayHistory();
     document.getElementById("modalBox").classList.toggle("modal-wide", Boolean(wide));
     document.getElementById("modalBackdrop").classList.add("open");
   }
@@ -4573,12 +4958,14 @@ import {
         </div>
       `).join("") : `<div class="card empty-state">No CRM activities submitted yet.</div>`}
     `;
+    pushOverlayHistory();
     document.getElementById("drawerBackdrop").classList.add("open");
     if (currentLang === "fr") {
       translateDomToFrench(document.getElementById("drawerBody"));
       const ds = document.getElementById("drawerSub");
       if (ds) ds.textContent = trText(ds.textContent);
     }
+    enhanceAndroidInputs(document.getElementById("drawerBody"));
     const drawerClrPeriod = document.getElementById("drawerClearPeriodBtn");
     if (drawerClrPeriod) {
       drawerClrPeriod.onclick = () => {
@@ -4650,8 +5037,23 @@ import {
       return true;
     }).sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const selectedRepVal = ui.role === "rep" && ui.actorId ? ui.actorId : ui.drillRep;
+    let activeFilterCount = 0;
+    if ((ui.role === "admin" || ui.role === "finance") && ui.drillCountry !== "all") activeFilterCount++;
+    if ((ui.role === "admin" || ui.role === "finance") && ui.drillTeam !== "all") activeFilterCount++;
+    if ((ui.role === "admin" || ui.role === "finance") && ui.drillManager !== "all") activeFilterCount++;
+    if (ui.role !== "rep" && ui.drillRep !== "all") activeFilterCount++;
+    if (showActivity && ui.drillActivity !== "all") activeFilterCount++;
+    if (ui.dateFrom || ui.dateTo) activeFilterCount++;
+    const fLbl = currentLang === "fr" ? "Filtres" : "Filters";
+    const toggleWord = ui.mobileFiltersOpen
+      ? (currentLang === "fr" ? "Masquer" : "Hide")
+      : (currentLang === "fr" ? "Afficher" : "Show");
     return `
-      <div class="filter-bar">
+      <div class="mob-filter-toggle">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnMobFilterToggle">${fLbl}${activeFilterCount ? ` (${activeFilterCount})` : ""} · ${toggleWord}</button>
+        ${activeFilterCount ? `<button type="button" class="btn btn-ghost btn-sm" id="btnMobResetFilters" style="color:var(--rose);">${currentLang === "fr" ? "Réinitialiser" : "Reset"}</button>` : ""}
+      </div>
+      <div class="filter-bar ${ui.mobileFiltersOpen ? "" : "mob-collapsed"}">
         <div class="filter-group">
           <label>Country (${state.countries.length})</label>
           <select id="fCountry" ${(ui.role !== "admin" && ui.role !== "finance") ? "disabled" : ""}>
@@ -4767,11 +5169,16 @@ import {
       render();
     };
     const rst = document.getElementById("btnResetFilters");
-    if (rst) rst.onclick = () => {
+    const doResetAll = () => {
       ui.drillCountry = "all"; ui.drillTeam = "all"; ui.drillManager = "all"; ui.drillRep = "all"; ui.drillActivity = "all";
       ui.dateFrom = ""; ui.dateTo = "";
       render();
     };
+    if (rst) rst.onclick = doResetAll;
+    const mobToggle = document.getElementById("btnMobFilterToggle");
+    if (mobToggle) mobToggle.onclick = () => { ui.mobileFiltersOpen = !ui.mobileFiltersOpen; render(); };
+    const mobRst = document.getElementById("btnMobResetFilters");
+    if (mobRst) mobRst.onclick = doResetAll;
   }
 
   // Flat Distribution Summary Table (French Blue / White / Red — no graphics)
@@ -6853,7 +7260,9 @@ import {
               <div class="upload-box" id="billBox">
                 <div id="billBoxContent"></div>
                 <input type="file" id="billFile" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />
+                <input type="file" id="billCamFile" accept="image/*" capture="environment" style="display:none;" />
                 <div class="upload-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCamBill">Take Photo (Camera)</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnPickBill">+ Add Photos / PDF</button>
                   <button type="button" class="btn btn-ghost btn-sm" id="btnSampleBill">Use Sample Receipt</button>
                 </div>
@@ -6862,7 +7271,9 @@ import {
               <div class="upload-box" id="actBox">
                 <div id="actBoxContent"></div>
                 <input type="file" id="actFile" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />
+                <input type="file" id="actCamFile" accept="image/*" capture="environment" style="display:none;" />
                 <div class="upload-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCamAct">Take Photo (Camera)</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnPickAct">+ Add Photos / PDF</button>
                   <button type="button" class="btn btn-ghost btn-sm" id="btnSampleAct">Use Sample Event</button>
                 </div>
@@ -7274,8 +7685,12 @@ import {
 
       const pickBillBtn = document.getElementById("btnPickBill");
       const pickActBtn = document.getElementById("btnPickAct");
+      const camBillBtn = document.getElementById("btnCamBill");
+      const camActBtn = document.getElementById("btnCamAct");
       if (pickBillBtn) pickBillBtn.disabled = draftBillFiles.length >= MAX_PROOF_FILES;
       if (pickActBtn) pickActBtn.disabled = draftActivityFiles.length >= MAX_PROOF_FILES;
+      if (camBillBtn) camBillBtn.disabled = draftBillFiles.length >= MAX_PROOF_FILES;
+      if (camActBtn) camActBtn.disabled = draftActivityFiles.length >= MAX_PROOF_FILES;
 
       el.querySelectorAll("[data-draft-del]").forEach(btn => {
         btn.onclick = ev => {
@@ -7325,6 +7740,20 @@ import {
       e.target.value = "";
     };
     document.getElementById("actFile").onchange = async e => {
+      await addFilesToList(e.target.files, draftActivityFiles, "Activity Proof");
+      e.target.value = "";
+    };
+    const btnCamBill = document.getElementById("btnCamBill");
+    const btnCamAct = document.getElementById("btnCamAct");
+    if (btnCamBill) btnCamBill.onclick = () => document.getElementById("billCamFile")?.click();
+    if (btnCamAct) btnCamAct.onclick = () => document.getElementById("actCamFile")?.click();
+    const billCamEl = document.getElementById("billCamFile");
+    if (billCamEl) billCamEl.onchange = async e => {
+      await addFilesToList(e.target.files, draftBillFiles, "Bills / Receipts");
+      e.target.value = "";
+    };
+    const actCamEl = document.getElementById("actCamFile");
+    if (actCamEl) actCamEl.onchange = async e => {
       await addFilesToList(e.target.files, draftActivityFiles, "Activity Proof");
       e.target.value = "";
     };
@@ -8521,6 +8950,22 @@ import {
             </div>
             <input type="checkbox" id="chkRequireAuth" ${state.requireAuth ? "checked" : ""} />
           </label>
+
+          <form id="formAdminRecoveryEmail" style="padding:12px; border:1px solid #b8ccf4; background:#eef3fc; border-radius:8px; margin-bottom:14px;">
+            <div class="flex-between" style="flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <div class="small fw-700" style="color:var(--primary-text);">Admin Forgot Password — Recovery Email</div>
+              <span class="badge ${state.adminRecoveryEmail ? "badge-approved" : "badge-slate"}">${state.adminRecoveryEmail ? `Configured: ${escHtml(state.adminRecoveryEmail)}` : "Not Set"}</span>
+            </div>
+            <div class="small muted" style="margin-bottom:8px;">Register your Admin email so only you can reset your password via email from the Sign-In screen. Reps, Managers, and Finance cannot use email reset.</div>
+            <div class="form-grid" style="grid-template-columns: 1.4fr auto auto; align-items:end; gap:8px;">
+              <div class="form-field">
+                <label>Admin Recovery Email</label>
+                <input type="email" id="admRecEmail" value="${escHtml(state.adminRecoveryEmail || (Object.entries(state.userRoles || {}).find(([, v]) => v && v.role === "admin")?.[0] || ""))}" placeholder="admin@company.com" required />
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit" style="height:38px;">Save Admin Recovery Email</button>
+              ${state.adminRecoveryEmail ? `<button class="btn btn-secondary btn-sm" type="button" id="btnTestAdminReset" style="height:38px;">Send Test Reset Email</button>` : ""}
+            </div>
+          </form>
 
           <form id="formCreateLogin" style="padding:12px; border:1px solid #b8ccf4; background:#f7f9fc; border-radius:8px; margin-bottom:14px;">
             <div class="small fw-700" style="color:var(--primary-text); margin-bottom:8px;">1-Click Create Single Login ID &amp; Password</div>
@@ -10129,6 +10574,55 @@ import {
       render();
     };
 
+    const formAdmRec = document.getElementById("formAdminRecoveryEmail");
+    if (formAdmRec) {
+      formAdmRec.onsubmit = async e => {
+        e.preventDefault();
+        const email = (document.getElementById("admRecEmail")?.value || "").trim().toLowerCase();
+        if (!email || !email.includes("@")) return toast("Please enter a valid email address.", "error");
+        const submitBtn = formAdmRec.querySelector('button[type="submit"]');
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = trText("Saving…"); }
+        try {
+          state.adminRecoveryEmail = email;
+          if (!state.userRoles) state.userRoles = {};
+          state.userRoles[email] = { role: "admin", actorId: null };
+          await persistOrgConfig();
+          // Ensure a Firebase Auth user exists for this Admin recovery email (without touching current session)
+          try {
+            const sAuth = getSecondaryAuth();
+            if (sAuth) {
+              await createUserWithEmailAndPassword(sAuth, email, generateStrongPassword() + "Aa1!");
+              try { await signOut(sAuth); } catch (soErr) { /* ignore */ }
+            }
+          } catch (fbErr) {
+            if (fbErr?.code && fbErr.code !== "auth/email-already-in-use") {
+              toast(`Saved recovery email, but Firebase Auth note: ${fbErr.code}`, "warn");
+            }
+          }
+          toast(`Admin Recovery Email saved: ${email}`);
+          render();
+        } finally {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = trText("Save Admin Recovery Email"); }
+        }
+      };
+    }
+    const btnTestAdmReset = document.getElementById("btnTestAdminReset");
+    if (btnTestAdmReset) {
+      btnTestAdmReset.onclick = async () => {
+        if (!state.adminRecoveryEmail) return;
+        if (!auth) return toast("Firebase Auth is not initialized.", "error");
+        btnTestAdmReset.disabled = true;
+        try {
+          await sendPasswordResetEmail(auth, state.adminRecoveryEmail);
+          toast(`✓ Password reset email sent to ${state.adminRecoveryEmail}!`);
+        } catch (err) {
+          toast(`Reset email error: ${err?.code || err?.message || err}`, "error");
+        } finally {
+          btnTestAdmReset.disabled = false;
+        }
+      };
+    }
+
     document.getElementById("formAddUserRole").onsubmit = async e => {
       e.preventDefault();
       const email = document.getElementById("urEmail").value.trim().toLowerCase();
@@ -10173,55 +10667,98 @@ import {
     };
   }
 
+  function renderAuthGateShell(innerHtml) {
+    return `
+      <div class="card" style="max-width:440px; width:100%; margin:0 auto;">
+        <div class="card-body" style="padding:28px 24px;">
+          <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
+            <div class="lang-switcher">
+              <button type="button" class="lang-pill ${currentLang === "en" ? "active" : ""}" data-gate-lang="en">EN</button>
+              <button type="button" class="lang-pill ${currentLang === "fr" ? "active" : ""}" data-gate-lang="fr">FR</button>
+            </div>
+          </div>
+          <div style="text-align:center; margin-bottom:18px;">
+            <div class="brand-logo-wrap brand-logo-lg" title="Micro Labs Limited — Celebrating 50 Years · Mx">
+              <div class="brand-logo-stage">
+                <div class="brand-logo-face logo-slot-1"><img src="${BRAND_LOGO_ML}" alt="Micro Labs Logo" /></div>
+                <div class="brand-logo-face brand-logo-50y logo-slot-2"><img src="${BRAND_LOGO_50Y}" alt="Micro Labs 50 Years" /></div>
+                <div class="brand-logo-face brand-logo-mx logo-slot-3" aria-label="Mx Logo">Mx</div>
+              </div>
+            </div>
+            <div class="small fw-700" style="color:var(--primary-text); letter-spacing:0.02em; margin-bottom:2px;">Micro Labs CRM · CEMAC</div>
+          </div>
+          ${innerHtml}
+        </div>
+      </div>`;
+  }
+
   // Main render dispatcher
   function render() {
+    const blocked = isAccessBlockedByAuth();
+    document.body.classList.toggle("auth-gate-active", Boolean(blocked));
     updateGlobalChrome();
     const container = document.getElementById("viewContainer");
-    const blocked = isAccessBlockedByAuth();
-    if (blocked === "signin") {
-      container.innerHTML = `
-        <div class="card" style="max-width:440px; margin:40px auto;">
-          <div class="card-body" style="padding:28px 24px;">
-            <div style="display:flex; justify-content:flex-end; margin-bottom:8px;">
-              <div class="lang-switcher">
-                <button type="button" class="lang-pill ${currentLang === "en" ? "active" : ""}" data-gate-lang="en">EN</button>
-                <button type="button" class="lang-pill ${currentLang === "fr" ? "active" : ""}" data-gate-lang="fr">FR</button>
-              </div>
-            </div>
-            <div style="text-align:center; margin-bottom:18px;">
-              <div class="brand-logo-wrap brand-logo-lg" title="Micro Labs Limited — Celebrating 50 Years · Mx">
-                <div class="brand-logo-stage">
-                  <div class="brand-logo-face logo-slot-1"><img src="${BRAND_LOGO_ML}" alt="Micro Labs Logo" /></div>
-                  <div class="brand-logo-face brand-logo-50y logo-slot-2"><img src="${BRAND_LOGO_50Y}" alt="Micro Labs 50 Years" /></div>
-                  <div class="brand-logo-face brand-logo-mx logo-slot-3" aria-label="Mx Logo">Mx</div>
-                </div>
-              </div>
-              <h2 style="margin:0 0 6px;">Sign In</h2>
-              <p class="small muted" style="margin:0;">Enter your assigned Login ID and Password.</p>
-            </div>
-            <form id="formInlineSignIn">
-              <div class="form-field" style="margin-bottom:12px;">
-                <label>Login ID (or Email) <span class="req">*</span></label>
-                <input type="text" id="gateLoginId" required placeholder="e.g. MCACAMR7 or admin" autocomplete="username" />
-              </div>
-              <div class="form-field" style="margin-bottom:14px;">
-                <label>Password <span class="req">*</span></label>
-                <div class="flex-center" style="gap:6px;">
-                  <input type="password" id="gatePass" required placeholder="Enter password" autocomplete="current-password" style="flex:1;" />
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnToggleGatePass">Show</button>
-                </div>
-              </div>
-              <div id="gateErrMsg" class="small" style="color:var(--rose); margin-bottom:10px; display:none;"></div>
-              <button type="submit" class="btn btn-primary" id="btnGateSignIn" style="width:100%; justify-content:center;">Sign In</button>
-            </form>
-            <p class="small muted" style="margin:14px 0 0; text-align:center;">Forgot password? Contact your Admin to reset it.</p>
-          </div>
-        </div>`;
+    const wireGateLang = () => {
       container.querySelectorAll("[data-gate-lang]").forEach(btn => {
         btn.onclick = () => setLanguage(btn.dataset.gateLang);
       });
       if (currentLang === "fr") translateDomToFrench(container);
+    };
+    if (blocked === "connecting") {
+      container.innerHTML = renderAuthGateShell(`
+        <div style="text-align:center; padding:8px 0;">
+          <h2 style="margin:0 0 6px;">Connecting to Micro Labs CRM…</h2>
+          <p class="small muted" style="margin:0;">Checking secure sign-in…</p>
+        </div>
+      `);
+      wireGateLang();
+      return;
+    }
+    if (blocked === "offline") {
+      container.innerHTML = renderAuthGateShell(`
+        <div style="text-align:center;">
+          <h2 style="margin:0 0 8px; color:var(--rose);">No Internet Connection</h2>
+          <p class="small muted" style="margin:0 0 10px;">Please connect to the internet to sign in to Micro Labs CRM.</p>
+          <p class="small muted" style="margin:0 0 16px;">Automatic reconnect is active — this page will open Sign In once internet returns.</p>
+          <button type="button" class="btn btn-primary" id="btnGateRetry" style="width:100%; justify-content:center;">Retry Connection</button>
+        </div>
+      `);
+      wireGateLang();
+      const rb = document.getElementById("btnGateRetry");
+      if (rb) rb.onclick = initFirebaseSync;
+      return;
+    }
+    if (blocked === "signin") {
+      container.innerHTML = renderAuthGateShell(`
+        <div style="text-align:center; margin-bottom:16px;">
+          <h2 style="margin:0 0 6px;">Sign In</h2>
+          <p class="small muted" style="margin:0;">Enter your assigned Login ID and Password.</p>
+        </div>
+        <form id="formInlineSignIn">
+          <div class="form-field" style="margin-bottom:12px;">
+            <label>Login ID (or Email) <span class="req">*</span></label>
+            <input type="text" id="gateLoginId" required placeholder="e.g. MCACAMR7 or admin" autocomplete="username" />
+          </div>
+          <div class="form-field" style="margin-bottom:14px;">
+            <label>Password <span class="req">*</span></label>
+            <div class="flex-center" style="gap:6px;">
+              <input type="password" id="gatePass" required placeholder="Enter password" autocomplete="current-password" style="flex:1;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btnToggleGatePass">Show</button>
+            </div>
+          </div>
+          <div id="gateErrMsg" class="small" style="color:var(--rose); margin-bottom:10px; display:none;"></div>
+          <button type="submit" class="btn btn-primary" id="btnGateSignIn" style="width:100%; justify-content:center;">Sign In</button>
+        </form>
+        <p class="small muted" style="margin:14px 0 6px; text-align:center;">Reps, Managers &amp; Finance: Contact Admin to reset your password.</p>
+        <div style="text-align:center;">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnGateAdminForgot" style="color:var(--primary); font-weight:600;">Admin Forgot Password? (Email Reset)</button>
+        </div>
+      `);
+      wireGateLang();
+      enhanceAndroidInputs(container);
       bindPasswordToggle("btnToggleGatePass", "gatePass");
+      const btnGateForgot = document.getElementById("btnGateAdminForgot");
+      if (btnGateForgot) btnGateForgot.onclick = openAdminForgotPasswordModal;
       document.getElementById("formInlineSignIn").onsubmit = async e => {
         e.preventDefault();
         const idVal = document.getElementById("gateLoginId").value.trim();
@@ -10245,16 +10782,15 @@ import {
       return;
     }
     if (blocked === "unmapped") {
-      container.innerHTML = `
-        <div class="card" style="max-width:500px; margin:48px auto; text-align:center;">
-          <div class="card-body" style="padding:32px 24px;">
-            <h2 style="margin:0 0 8px;">Account Pending Role Assignment</h2>
-            <p class="small muted" style="margin:0 0 18px;">You are signed in as <strong>${escHtml(getActiveSession()?.id || "")}</strong>, but an Admin has not mapped your account to a role yet.</p>
-            <button class="btn btn-secondary" id="btnGateSignOut">Sign Out</button>
-          </div>
-        </div>`;
+      container.innerHTML = renderAuthGateShell(`
+        <div style="text-align:center; padding:8px 0;">
+          <h2 style="margin:0 0 8px;">Account Pending Role Assignment</h2>
+          <p class="small muted" style="margin:0 0 18px;">You are signed in as <strong>${escHtml(getActiveSession()?.id || "")}</strong>, but an Admin has not mapped your account to a role yet.</p>
+          <button class="btn btn-secondary" id="btnGateSignOut">Sign Out</button>
+        </div>
+      `);
       document.getElementById("btnGateSignOut").onclick = performSignOut;
-      if (currentLang === "fr") translateDomToFrench(container);
+      wireGateLang();
       return;
     }
     if (ui.view === "dashboard") renderDashboard(container);
@@ -10265,17 +10801,74 @@ import {
     else if (ui.view === "submit") renderSubmit(container);
     else if (ui.view === "settings") renderSettings(container);
     if (currentLang === "fr") translateDomToFrench(container);
+    enhanceAndroidInputs(container);
   }
 
   // Global Event Wiring
+  const closeMobileSidebar = () => {
+    document.getElementById("sidebar")?.classList.remove("open");
+    document.getElementById("sidebarBackdrop")?.classList.remove("open");
+  };
+  const toggleMobileSidebar = () => {
+    const sb = document.getElementById("sidebar");
+    const bd = document.getElementById("sidebarBackdrop");
+    if (!sb) return;
+    const opening = !sb.classList.contains("open");
+    if (opening && window.innerWidth <= 900) pushOverlayHistory();
+    sb.classList.toggle("open", opening);
+    if (bd) bd.classList.toggle("open", opening);
+  };
+  window.addEventListener("popstate", () => {
+    const mb = document.getElementById("modalBackdrop");
+    if (mb && mb.classList.contains("open")) { closeModal(); return; }
+    const dbd = document.getElementById("drawerBackdrop");
+    if (dbd && dbd.classList.contains("open")) { dbd.classList.remove("open"); return; }
+    const sb = document.getElementById("sidebar");
+    if (sb && sb.classList.contains("open")) { closeMobileSidebar(); return; }
+  });
+  window.addEventListener("beforeinstallprompt", e => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+  });
+  const btnInstallApp = document.getElementById("btnInstallApp");
+  if (btnInstallApp) {
+    btnInstallApp.onclick = async () => {
+      closeMobileSidebar();
+      if (deferredInstallPrompt) {
+        try {
+          deferredInstallPrompt.prompt();
+          await deferredInstallPrompt.userChoice;
+        } catch (err) { /* ignore */ }
+        deferredInstallPrompt = null;
+        return;
+      }
+      openModal(
+        "Add to Android Home Screen",
+        `<div class="notice" style="margin-bottom:10px;">
+          <span>Open Chrome menu (⋮) → tap Add to Home screen → tap Install.</span>
+        </div>
+        <p class="small muted" style="margin:0;">Once added, <strong>Micro Labs CRM</strong> launches full-screen on your Android phone just like a native app.</p>`,
+        `<button type="button" class="btn btn-primary" onclick="document.getElementById('modalBackdrop').classList.remove('open')">OK</button>`
+      );
+    };
+  }
   document.querySelectorAll(".lang-pill").forEach(btn => {
     if (btn.dataset.lang) btn.onclick = () => setLanguage(btn.dataset.lang);
   });
   document.querySelectorAll(".nav-btn").forEach(btn => {
     btn.onclick = () => {
       ui.view = btn.dataset.view;
-      document.getElementById("sidebar").classList.remove("open");
+      closeMobileSidebar();
       render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+  });
+  document.querySelectorAll("[data-mob-view]").forEach(btn => {
+    btn.onclick = () => {
+      ui.view = btn.dataset.mobView;
+      closeMobileSidebar();
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     };
   });
   document.querySelectorAll(".role-pill").forEach(btn => {
@@ -10304,9 +10897,11 @@ import {
     ui.actorId = e.target.value;
     render();
   };
-  document.getElementById("mobileMenuBtn").onclick = () => {
-    document.getElementById("sidebar").classList.toggle("open");
-  };
+  document.getElementById("mobileMenuBtn").onclick = toggleMobileSidebar;
+  const mobMoreBtn = document.getElementById("mobMoreBtn");
+  if (mobMoreBtn) mobMoreBtn.onclick = toggleMobileSidebar;
+  const sidebarBackdrop = document.getElementById("sidebarBackdrop");
+  if (sidebarBackdrop) sidebarBackdrop.onclick = closeMobileSidebar;
   document.getElementById("modalClose").onclick = closeModal;
   document.getElementById("modalBackdrop").onclick = e => { if (e.target.id === "modalBackdrop") closeModal(); };
   document.getElementById("drawerClose").onclick = () => document.getElementById("drawerBackdrop").classList.remove("open");
@@ -10323,6 +10918,10 @@ import {
       render();
     });
   }
+
+  window.addEventListener("online", () => {
+    if (cloudStatus !== "live") initFirebaseSync();
+  });
 
   render();
   initFirebaseSync();
