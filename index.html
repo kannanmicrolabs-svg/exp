@@ -1432,7 +1432,9 @@ import {
     "Filters": "Filtres",
     "Show Filters": "Afficher les Filtres",
     "Hide Filters": "Masquer les Filtres",
-    "Open Chrome menu (⋮) → tap Add to Home screen → tap Install.": "Ouvrez le menu Chrome (⋮) → appuyez sur Ajouter à l'écran d'accueil → Installer."
+    "Open Chrome menu (⋮) → tap Add to Home screen → tap Install.": "Ouvrez le menu Chrome (⋮) → appuyez sur Ajouter à l'écran d'accueil → Installer.",
+    "Session will auto-close in 1 minute due to inactivity. Tap anywhere to stay signed in.": "Fermeture automatique dans 1 minute pour inactivité. Touchez l'écran pour rester connecté.",
+    "Session closed automatically after 10 minutes of inactivity. Please sign in again.": "Session fermée automatiquement après 10 minutes d'inactivité. Veuillez vous reconnecter."
   };
 
   const FR_PATTERNS = [
@@ -1616,10 +1618,35 @@ import {
   let unsubs = [];
 
   const APP_SESSION_KEY = "pharmacrm_app_session_v1";
+  const LAST_ACTIVE_KEY = "pharmacrm_last_active_v1";
+  const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+  const IDLE_WARN_MS = 9 * 60 * 1000;
+  let lastActivityAt = Date.now();
+  let lastActivitySavedAt = 0;
+  let idleWarnShown = false;
+  let idleSignOutNotice = false;
+
+  function touchUserActivity(force = false) {
+    const now = Date.now();
+    lastActivityAt = now;
+    idleWarnShown = false;
+    if (force || now - lastActivitySavedAt >= 3000) {
+      lastActivitySavedAt = now;
+      try { localStorage.setItem(LAST_ACTIVE_KEY, String(now)); } catch (e) { /* ignore */ }
+    }
+  }
+
   function loadAppSession() {
     try {
       const raw = localStorage.getItem(APP_SESSION_KEY);
       if (!raw) return null;
+      const lastTs = Number(localStorage.getItem(LAST_ACTIVE_KEY) || 0);
+      if (lastTs > 0 && (Date.now() - lastTs) >= IDLE_TIMEOUT_MS) {
+        localStorage.removeItem(APP_SESSION_KEY);
+        localStorage.removeItem(LAST_ACTIVE_KEY);
+        idleSignOutNotice = true;
+        return null;
+      }
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.loginId === "string" && parsed.loginId.trim()) {
         return {
@@ -1633,11 +1660,14 @@ import {
   }
   function saveAppSession(sess) {
     appSession = sess;
+    idleSignOutNotice = false;
+    touchUserActivity(true);
     try { localStorage.setItem(APP_SESSION_KEY, JSON.stringify(sess)); } catch (e) { /* ignore */ }
   }
   function clearAppSession() {
     appSession = null;
     try { localStorage.removeItem(APP_SESSION_KEY); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(LAST_ACTIVE_KEY); } catch (e) { /* ignore */ }
   }
   let appSession = loadAppSession();
 
@@ -3494,6 +3524,8 @@ import {
         displayId: entry.loginId || cleanId,
         pwdVersion: Number(entry.pwdVersion) || 1
       });
+      idleSignOutNotice = false;
+      touchUserActivity(true);
       applyAuthRoleBinding();
       if (ui.role === "finance") {
         ui.view = "approvals";
@@ -10730,6 +10762,7 @@ import {
     }
     if (blocked === "signin") {
       container.innerHTML = renderAuthGateShell(`
+        ${idleSignOutNotice ? `<div class="notice warn" style="margin-bottom:12px;"><span>Session closed automatically after 10 minutes of inactivity. Please sign in again.</span></div>` : ""}
         <div style="text-align:center; margin-bottom:16px;">
           <h2 style="margin:0 0 6px;">Sign In</h2>
           <p class="small muted" style="margin:0;">Enter your assigned Login ID and Password.</p>
@@ -10918,6 +10951,45 @@ import {
       render();
     });
   }
+
+  async function handleIdleAutoClose() {
+    closeModal();
+    document.getElementById("drawerBackdrop")?.classList.remove("open");
+    closeMobileSidebar();
+    clearAppSession();
+    if (auth && authUser) {
+      try { await signOut(auth); } catch (e) { /* ignore */ }
+    }
+    idleSignOutNotice = true;
+    idleWarnShown = false;
+    render();
+    try { window.close(); } catch (e) { /* browsers only close script-opened windows */ }
+  }
+
+  function checkIdleTimeout() {
+    if (!getActiveSession()) return;
+    let storedTs = 0;
+    try { storedTs = Number(localStorage.getItem(LAST_ACTIVE_KEY) || 0); } catch (e) { /* ignore */ }
+    const lastRef = Math.max(lastActivityAt, storedTs || 0);
+    const elapsed = Date.now() - lastRef;
+    if (elapsed >= IDLE_TIMEOUT_MS) {
+      handleIdleAutoClose();
+    } else if (elapsed >= IDLE_WARN_MS && !idleWarnShown) {
+      idleWarnShown = true;
+      toast("Session will auto-close in 1 minute due to inactivity. Tap anywhere to stay signed in.", "warn");
+    }
+  }
+
+  ["pointerdown", "keydown", "touchstart", "scroll", "mousemove"].forEach(evtName => {
+    window.addEventListener(evtName, () => {
+      if (getActiveSession()) touchUserActivity(false);
+    }, { passive: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkIdleTimeout();
+  });
+  window.addEventListener("focus", checkIdleTimeout);
+  setInterval(checkIdleTimeout, 15000);
 
   window.addEventListener("online", () => {
     if (cloudStatus !== "live") initFirebaseSync();
