@@ -527,6 +527,59 @@
   .confirm-amt-hero .cah-num { font-size: 22px; font-weight: 800; color: var(--primary); line-height: 1.2; }
   .confirm-amt-hero .cah-words { font-size: 13.5px; font-weight: 700; color: var(--text); margin-top: 4px; line-height: 1.35; }
 
+  /* Compact Submit CRM Activity Workspace */
+  .submit-bal-compact { padding: 10px 18px !important; margin-bottom: 12px !important; gap: 12px !important; }
+  .submit-bal-compact .bal-item strong { font-size: 17px; }
+  .submit-compact-card .card-header { padding: 10px 16px; }
+  .submit-compact-card .card-body { padding: 12px 16px; }
+  .sub-grid-top {
+    display: grid;
+    grid-template-columns: minmax(220px, 1.45fr) minmax(220px, 1.45fr) minmax(145px, 0.7fr);
+    gap: 10px; align-items: end; margin-bottom: 10px;
+  }
+  .sub-grid-mid {
+    display: grid;
+    grid-template-columns: minmax(145px, 0.9fr) minmax(110px, 0.65fr) minmax(150px, 0.95fr) minmax(220px, 1.6fr);
+    gap: 10px; align-items: end;
+  }
+  .sub-grid-cust {
+    display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 10px;
+  }
+  .sub-compact-form .form-field { gap: 3px; min-width: 0; }
+  .sub-compact-form .form-field label { font-size: 11px; font-weight: 700; color: var(--text-muted); }
+  .sub-compact-form .form-field input,
+  .sub-compact-form .form-field select { height: 36px; padding: 5px 9px; font-size: 13px; border-radius: 6px; width: 100%; min-width: 0; }
+  .sub-amt-feedback {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 8px;
+  }
+  .sub-amt-feedback .amt-words-bar { margin-top: 0 !important; flex: 1; min-width: 240px; }
+  .sub-subcards-grid {
+    display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 12px; margin-top: 12px; align-items: start;
+  }
+  .sub-subcard { border-color: #b8ccf4; background: #f7f9fc; }
+  .sub-subcard .card-header { padding: 8px 12px; }
+  .sub-subcard .card-body { padding: 10px 12px; }
+  .sub-subcard table th, .sub-subcard table td { padding: 6px 8px; font-size: 12px; }
+  .sub-dr-add-grid {
+    display: grid; grid-template-columns: 1.2fr 1fr 1.15fr auto; gap: 7px; align-items: end; margin-bottom: 8px;
+  }
+  .sub-prod-add-grid {
+    display: grid; grid-template-columns: 1.35fr 0.8fr 0.8fr auto; gap: 7px; align-items: end; margin-bottom: 8px;
+  }
+  .sub-upload-grid { margin-top: 12px; }
+  .sub-upload-grid .upload-box { padding: 10px 12px; }
+  .sub-upload-grid .upload-preview { height: 88px; margin-bottom: 6px; }
+  .sub-upload-grid .upload-actions { gap: 6px; margin-top: 6px; }
+  @media (max-width: 1280px) {
+    .sub-subcards-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 1024px) {
+    .sub-grid-top { grid-template-columns: 1fr 1fr; }
+    .sub-grid-mid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sub-dr-add-grid, .sub-prod-add-grid { grid-template-columns: 1fr 1fr; }
+  }
+
   /* Photo Upload Box */
   .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .upload-box {
@@ -743,6 +796,8 @@
     .fund-linear-form .fl-wide, .fund-linear-form .fund-linear-act { grid-column: 1 / -1; }
     .fund-linear-form .form-field input, .fund-linear-form .form-field select { height: 42px; font-size: 15px; }
     .fund-linear-form .fund-linear-act .btn { width: 100%; height: 42px; justify-content: center; }
+    .sub-grid-top, .sub-grid-mid, .sub-dr-add-grid, .sub-prod-add-grid { grid-template-columns: 1fr !important; }
+    .sub-compact-form .form-field input, .sub-compact-form .form-field select { height: 42px; font-size: 15px; }
     .form-field input, .form-field select, .form-field textarea, .filter-group select, .filter-group input, .actor-select {
       font-size: 16px; min-height: 44px;
     }
@@ -10147,7 +10202,7 @@ import {
         : "own";
 
     el.innerHTML = `
-      <div class="balance-strip">
+      <div class="balance-strip submit-bal-compact">
         <div class="bal-item"><span>Funds Received</span><strong class="num" id="balRec">${fmtMoney(rs.received, rep.countryId)}</strong></div>
         <div class="bal-item"><span>Approved Spend</span><strong class="num" id="balApp">${fmtMoney(rs.approved, rep.countryId)}</strong></div>
         <div class="bal-item"><span>Pending Validation</span><strong class="num" id="balPen">${fmtMoney(rs.pending, rep.countryId)}</strong></div>
@@ -10179,7 +10234,7 @@ import {
         </div>
       </div>
 
-      <div class="card card-overflow-visible">
+      <div class="card card-overflow-visible submit-compact-card">
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div>
             <h2 class="card-title">${draftEditingId ? `Edit Draft Activity — ${escHtml(draftEditingId)}` : "Submit New CRM Activity"}</h2>
@@ -10190,15 +10245,16 @@ import {
             <span class="badge badge-pending">Both Photos Required</span>
           </div>
         </div>
-        <form class="card-body" id="formSubmitAct">
+        <form class="card-body sub-compact-form" id="formSubmitAct">
           ${draftEditingId ? `
-          <div class="notice" style="margin-bottom:14px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <div class="notice" style="margin-bottom:10px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
             <div><strong>Editing Draft ${escHtml(draftEditingId)}</strong> — Complete remaining details and click <strong>Send for Final Approval &amp; Deduct Balance</strong> when ready.</div>
             <button type="button" class="btn btn-secondary btn-sm" id="btnStartNewDraft">+ New Blank Activity</button>
           </div>` : ""}
-          <div class="form-grid">
-            ${submitCustAgencies.length ? `
-            <div class="form-field full">
+
+          ${submitCustAgencies.length ? `
+          <div class="sub-grid-cust">
+            <div class="form-field">
               <label>Funding Source <span class="req">*</span></label>
               <select id="subFundSource">
                 <option value="own" ${initFundSource === "own" ? "selected" : ""}>${escHtml(rep.name)} Promo A/C Funds received from Agency (Avail: ${fmtMoney(rs.available, rep.countryId)})</option>
@@ -10209,7 +10265,10 @@ import {
                 }).join("")}
               </select>
               <span class="form-hint">Choose Promo A/C Funds received from Micro Labs HO to spend directly from your Micro Labs HO funds without transferring manually first.</span>
-            </div>` : ""}
+            </div>
+          </div>` : ""}
+
+          <div class="sub-grid-top">
             <div class="form-field">
               <label>${ui.role === "reporting_manager" ? "Reporting Manager (Own Funds Only)" : ui.role === "manager" ? "Supervisor / Manager (Own Funds Only)" : "Medical Rep / Delegate"} <span class="req">*</span></label>
               <select id="subRep" ${(ui.role === "rep" || isSelfMgrView) ? "disabled" : ""}>
@@ -10223,22 +10282,23 @@ import {
               </select>
             </div>
             <div class="form-field">
-              <label>Activity Date <span class="req">*</span></label>
-              <input type="date" id="subDate" value="${escHtml(initDate)}" required />
-            </div>
-
-            <div class="form-field full">
               <label>Détails &amp; Objectif de l'Activité <span class="req">*</span></label>
               <select id="subActivity" required>
                 ${state.activityTypes.map(a => `<option value="${escHtml(a)}" ${a === initActivity ? "selected" : ""}>${escHtml(formatActivityWithCode(a))}</option>`).join("")}
               </select>
             </div>
-
-            <div class="form-field full" id="otherActWrap" style="display:${initActivity.toLowerCase().startsWith("other") ? "flex" : "none"};">
-              <label>Specify "Other:" Activity <span class="req">*</span></label>
-              <input type="text" id="subOtherText" value="${escHtml(initOtherText)}" placeholder="Enter custom activity name & objective" />
+            <div class="form-field">
+              <label>Activity Date <span class="req">*</span></label>
+              <input type="date" id="subDate" value="${escHtml(initDate)}" required />
             </div>
+          </div>
 
+          <div class="form-field" id="otherActWrap" style="display:${initActivity.toLowerCase().startsWith("other") ? "flex" : "none"}; margin-bottom:10px;">
+            <label>Specify "Other:" Activity <span class="req">*</span></label>
+            <input type="text" id="subOtherText" value="${escHtml(initOtherText)}" placeholder="Enter custom activity name & objective" />
+          </div>
+
+          <div class="sub-grid-mid">
             <div class="form-field">
               <label>Stakeholder Type <span class="req">*</span></label>
               <select id="subStType">
@@ -10249,116 +10309,118 @@ import {
               <label>Pharmacist / Stakeholder Name (optional)</label>
               <input type="text" id="subStName" value="${escHtml(initStName)}" placeholder="e.g., Pharmacie Centrale or Stakeholder Name" />
             </div>
-
             <div class="form-field">
-              <label>Number of Drs / Participants <span class="req">*</span></label>
-              <input type="number" id="subDrCount" min="0" step="1" value="${escHtml(String(initDrCount))}" required />
-              <span class="form-hint">Auto-counts doctors added below; increase if extra attendees joined.</span>
+              <label title="Auto-counts doctors added below; increase if extra attendees joined.">Number of Drs / Participants <span class="req">*</span></label>
+              <input type="number" id="subDrCount" min="0" step="1" value="${escHtml(String(initDrCount))}" title="Auto-counts doctors added below; increase if extra attendees joined." required />
             </div>
             <div class="form-field">
               <label>Amount Spent (${escHtml(getCountry(rep.countryId)?.currency)}) <span class="req">*</span></label>
               <input type="number" id="subAmount" min="1" step="any" value="${escHtml(initAmount)}" placeholder="e.g., 50000" required />
-              <div class="amt-words-bar" id="subAmountWords" style="margin-top:4px;"></div>
-              <span class="form-hint" id="afterDeductHint">Enter amount to preview remaining balance after auto-deduction.</span>
             </div>
-            <div class="form-field full">
+            <div class="form-field">
               <label>Notes / Objectif</label>
               <input type="text" id="subNotes" value="${escHtml(initNotes)}" placeholder="Venue, key objective, product discussed..." />
             </div>
           </div>
+          <div class="sub-amt-feedback">
+            <div class="amt-words-bar" id="subAmountWords"></div>
+            <span class="form-hint" id="afterDeductHint">Enter amount to preview remaining balance after auto-deduction.</span>
+          </div>
 
-          <div class="card card-overflow-visible" style="margin-top:16px; border-color:#b8ccf4; background:#f7f9fc;">
-            <div class="card-header" style="flex-wrap:wrap; gap:8px;">
-              <div>
-                <h2 class="card-title" style="font-size:14px;">Participating Doctors (<span id="draftDrCountBadge">${draftDoctors.length}</span>)</h2>
-                <div class="card-sub">Select Doctor, Specialty &amp; Hospital separately — unlisted doctors automatically receive a Unique Doctor ID</div>
+          <div class="sub-subcards-grid">
+            <div class="card card-overflow-visible sub-subcard">
+              <div class="card-header" style="flex-wrap:wrap; gap:6px;">
+                <div>
+                  <h2 class="card-title" style="font-size:13px;">Participating Doctors (<span id="draftDrCountBadge">${draftDoctors.length}</span>)</h2>
+                  <div class="card-sub">Select Doctor, Specialty &amp; Hospital separately — unlisted doctors automatically receive a Unique Doctor ID</div>
+                </div>
+                <div class="flex-center" style="flex-wrap:wrap; gap:5px;">
+                  <span class="badge badge-pending" id="drReqBadge">Mandatory for Doctor Activity</span>
+                  <span class="badge badge-slate" id="subDrIdPreview"></span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnSyncMasterListsSub" title="Download latest doctors & hospitals to phone storage">↻ Sync to Phone</button>
+                </div>
               </div>
-              <div class="flex-center" style="flex-wrap:wrap; gap:6px;">
-                <span class="badge badge-pending" id="drReqBadge">Mandatory for Doctor Activity</span>
-                <span class="badge badge-slate" id="subDrIdPreview"></span>
-                <button type="button" class="btn btn-secondary btn-sm" id="btnSyncMasterListsSub" title="Download latest doctors & hospitals to phone storage">↻ Sync to Phone</button>
+              <div class="card-body">
+                <div class="sub-dr-add-grid">
+                  <div class="form-field combo-wrap">
+                    <label>Doctor Name <span class="req">*</span></label>
+                    <input type="text" id="subDrNameInput" placeholder="Search Doctor Name / ID or type new doctor…" autocomplete="off" />
+                    <div class="combo-menu" id="subDrSuggest"></div>
+                  </div>
+                  <div class="form-field combo-wrap">
+                    <label>Specialty <span class="req dr-req-star">*</span></label>
+                    <input type="text" id="subDrSpecInput" placeholder="Select or type Specialty…" autocomplete="off" />
+                    <div class="combo-menu" id="subSpecSuggest"></div>
+                  </div>
+                  <div class="form-field combo-wrap">
+                    <label>Hospital / Clinic Name <span class="req dr-req-star">*</span></label>
+                    <input type="text" id="subDrHospInput" placeholder="Select or type Hospital…" autocomplete="off" />
+                    <div class="combo-menu" id="subHospSuggest"></div>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnAddParticipantDr" style="height:36px; white-space:nowrap;">+ Add Doctor</button>
+                </div>
+                <div class="table-wrap card">
+                  <table>
+                    <thead><tr><th>#</th><th>Unique Dr ID</th><th>Doctor Name</th><th>Specialty</th><th>Hospital / Clinic</th><th>Source</th><th class="text-right">Action</th></tr></thead>
+                    <tbody id="draftDoctorsTbody"></tbody>
+                  </table>
+                </div>
               </div>
             </div>
-            <div class="card-body">
-              <div class="form-grid" style="grid-template-columns:1.35fr 1fr 1.25fr auto; align-items:end; gap:8px; margin-bottom:12px;">
-                <div class="form-field combo-wrap">
-                  <label>Doctor Name <span class="req">*</span></label>
-                  <input type="text" id="subDrNameInput" placeholder="Search Doctor Name / ID or type new doctor…" autocomplete="off" />
-                  <div class="combo-menu" id="subDrSuggest"></div>
+
+            <div class="card card-overflow-visible sub-subcard">
+              <div class="card-header" style="flex-wrap:wrap; gap:6px;">
+                <div>
+                  <h2 class="card-title" style="font-size:13px;">Activity Business Support</h2>
+                  <div class="card-sub">List products with Current &amp; Expected Prescription Units</div>
                 </div>
-                <div class="form-field combo-wrap">
-                  <label>Specialty <span class="req dr-req-star">*</span></label>
-                  <input type="text" id="subDrSpecInput" placeholder="Select or type Specialty…" autocomplete="off" />
-                  <div class="combo-menu" id="subSpecSuggest"></div>
-                </div>
-                <div class="form-field combo-wrap">
-                  <label>Hospital / Clinic Name <span class="req dr-req-star">*</span></label>
-                  <input type="text" id="subDrHospInput" placeholder="Select or type Hospital…" autocomplete="off" />
-                  <div class="combo-menu" id="subHospSuggest"></div>
-                </div>
-                <button type="button" class="btn btn-primary btn-sm" id="btnAddParticipantDr" style="height:38px;">+ Add Doctor</button>
+                <span class="badge badge-pending" id="bizSupportReqBadge">Mandatory for Doctor / Pharmacy Support</span>
               </div>
-              <div class="table-wrap card">
-                <table>
-                  <thead><tr><th>#</th><th>Unique Dr ID</th><th>Doctor Name</th><th>Specialty</th><th>Hospital / Clinic</th><th>Source</th><th class="text-right">Action</th></tr></thead>
-                  <tbody id="draftDoctorsTbody"></tbody>
-                </table>
+              <div class="card-body">
+                <div class="sub-prod-add-grid">
+                  <div class="form-field combo-wrap">
+                    <label>Product Name <span class="req">*</span></label>
+                    <input type="text" id="subProdNameInput" placeholder="Select or type Product…" autocomplete="off" />
+                    <div class="combo-menu" id="subProdSuggest"></div>
+                  </div>
+                  <div class="form-field">
+                    <label>Current Prescription Units <span class="req">*</span></label>
+                    <input type="number" id="subProdCurUnits" min="0" step="any" placeholder="0" />
+                  </div>
+                  <div class="form-field">
+                    <label>Expected Prescription Units <span class="req">*</span></label>
+                    <input type="number" id="subProdExpUnits" min="0" step="any" placeholder="0" />
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnAddBizProd" style="height:36px; white-space:nowrap;">+ Add Product</button>
+                </div>
+                <div class="table-wrap card">
+                  <table id="draftBizSupportTable">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Product Name</th>
+                        <th class="text-right">Current Prescription Units</th>
+                        <th class="text-right">Expected Prescription Units</th>
+                        <th class="text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="draftBizSupportTbody"></tbody>
+                    <tfoot>
+                      <tr style="background:var(--surface-2); font-weight:700;">
+                        <td colspan="2">Total</td>
+                        <td class="text-right num" id="bizTotCurUnits">0</td>
+                        <td class="text-right num" id="bizTotExpUnits">0</td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="card card-overflow-visible" style="margin-top:16px; border-color:#b8ccf4; background:#f7f9fc;">
-            <div class="card-header" style="flex-wrap:wrap; gap:8px;">
-              <div>
-                <h2 class="card-title" style="font-size:14px;">Activity Business Support</h2>
-                <div class="card-sub">List products with Current &amp; Expected Prescription Units</div>
-              </div>
-              <span class="badge badge-pending" id="bizSupportReqBadge">Mandatory for Doctor / Pharmacy Support</span>
-            </div>
-            <div class="card-body">
-              <div class="form-grid" style="grid-template-columns:1.5fr 1fr 1fr auto; align-items:end; gap:8px; margin-bottom:12px;">
-                <div class="form-field combo-wrap">
-                  <label>Product Name <span class="req">*</span></label>
-                  <input type="text" id="subProdNameInput" placeholder="Select or type Product…" autocomplete="off" />
-                  <div class="combo-menu" id="subProdSuggest"></div>
-                </div>
-                <div class="form-field">
-                  <label>Current Prescription Units <span class="req">*</span></label>
-                  <input type="number" id="subProdCurUnits" min="0" step="any" placeholder="0" />
-                </div>
-                <div class="form-field">
-                  <label>Expected Prescription Units <span class="req">*</span></label>
-                  <input type="number" id="subProdExpUnits" min="0" step="any" placeholder="0" />
-                </div>
-                <button type="button" class="btn btn-primary btn-sm" id="btnAddBizProd" style="height:38px;">+ Add Product</button>
-              </div>
-              <div class="table-wrap card">
-                <table id="draftBizSupportTable">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>Product Name</th>
-                      <th class="text-right">Current Prescription Units</th>
-                      <th class="text-right">Expected Prescription Units</th>
-                      <th class="text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="draftBizSupportTbody"></tbody>
-                  <tfoot>
-                    <tr style="background:var(--surface-2); font-weight:700;">
-                      <td colspan="2">Total</td>
-                      <td class="text-right num" id="bizTotCurUnits">0</td>
-                      <td class="text-right num" id="bizTotExpUnits">0</td>
-                      <td></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div style="margin-top:18px;">
-            <label style="font-size:12px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:8px;">
+          <div class="sub-upload-grid">
+            <label style="font-size:11.5px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:6px;">
               MANDATORY PROOF FILES <span style="color:var(--rose)">*</span> — Up to <strong>5 photos or PDFs</strong> for Bills &amp; up to <strong>5 photos or PDFs</strong> for Activity Proof
             </label>
             <div class="upload-grid">
@@ -10384,10 +10446,10 @@ import {
                 </div>
               </div>
             </div>
-            <div class="form-hint" style="margin-top:6px;">Tip: On the free Firebase Spark plan, keep combined file size per activity under ~900 KB (compressed photos are ~50–80 KB each). Enable Firebase Storage for larger multi-page PDFs.</div>
+            <div class="form-hint" style="margin-top:5px;">Tip: On the free Firebase Spark plan, keep combined file size per activity under ~900 KB (compressed photos are ~50–80 KB each). Enable Firebase Storage for larger multi-page PDFs.</div>
           </div>
 
-          <div class="flex-between" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border); flex-wrap:wrap; gap:8px;">
+          <div class="flex-between" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border); flex-wrap:wrap; gap:8px;">
             <div>
               <div class="small muted">Approval Flow: L1 <strong id="valMgrName">${escHtml(getManager(rep.managerId)?.name)}</strong> → L2 <strong id="valL2Name">${escHtml(getRepReportingChain(rep).l2?.name || "2nd Reporting Manager")}</strong> → Finance</div>
               <div class="small muted" style="margin-top:2px;" id="valRmName">${(() => { const rc = getRepReportingChain(rep); return [rc.l2 ? `2nd: ${escHtml(rc.l2.name)}` : "", rc.l3 ? `3rd: ${escHtml(rc.l3.name)}` : ""].filter(Boolean).join(" · "); })()}</div>
