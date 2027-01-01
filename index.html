@@ -1425,6 +1425,9 @@ import {
     "Other Supervisors": "Autres Superviseurs",
     "Reporting Managers — Own Activity Fund": "Responsables — Fonds d'Activité Propre",
     "Supervisors / Managers": "Superviseurs / Managers",
+    "My Submitted Activities": "Mes Activités Soumises",
+    "My Activity Status →": "Suivi de Mes Activités →",
+    "No activities submitted yet.": "Aucune activité soumise pour le moment.",
     "Confirm Micro Labs HO → Agency Transfer": "Confirmer Transfert Micro Labs HO → Agence",
     "Confirm Fund Transfer": "Confirmer Transfert de Fonds",
     "Confirm Fund Redistribution": "Confirmer Redistribution de Fonds",
@@ -5596,9 +5599,10 @@ import {
         admin: ["dashboard", "submit", "approvals", "funds"]
       };
       const allowedMob = mobAllowMap[ui.role] || mobAllowMap.admin;
+      const isRepRole = ui.role === "rep";
       const mobLblMap = currentLang === "fr"
-        ? { dashboard: isUnifiedMgr ? "Équipe" : "Accueil", submit: "Soumettre", approvals: "Audit", funds: "Fonds", reports: "Rapports", profile: "Profil", more: "Plus" }
-        : { dashboard: isUnifiedMgr ? "Team Hub" : "Home", submit: "Submit", approvals: "Audit", funds: "Funds", reports: "Reports", profile: "Profile", more: "More" };
+        ? { dashboard: isUnifiedMgr ? "Équipe" : "Accueil", submit: "Soumettre", approvals: isRepRole ? "Suivi" : "Audit", funds: "Fonds", reports: "Rapports", profile: "Profil", more: "Plus" }
+        : { dashboard: isUnifiedMgr ? "Team Hub" : "Home", submit: "Submit", approvals: isRepRole ? "Status" : "Audit", funds: "Funds", reports: "Reports", profile: "Profile", more: "More" };
       let matchedDirect = false;
       mobNav.querySelectorAll("[data-mob-view]").forEach(btn => {
         const mv = btn.dataset.mobView;
@@ -5632,12 +5636,13 @@ import {
     document.querySelectorAll(".nav-label[data-nav-label]").forEach(el => {
       el.textContent = navLblMap[el.dataset.navLabel] || el.textContent;
     });
+    const isRepNav = ui.role === "rep";
     const navBtnMap = currentLang === "fr"
       ? {
           dashboard: isUnifiedMgr ? "Espace Équipe" : "Tableau de Bord",
           reports: "Rapports par Manager",
           profile: "Mon Profil",
-          approvals: "Validation & Audit Factures",
+          approvals: isRepNav ? "Suivi de Mes Activités" : "Validation & Audit Factures",
           funds: "Fonds & Distribution",
           submit: "Soumettre Activité CRM",
           settings: "Pays, Équipes & Activités"
@@ -5646,7 +5651,7 @@ import {
           dashboard: isUnifiedMgr ? "Team Hub" : "Dashboard & Summary",
           reports: "Manager-Wise Reports",
           profile: "My Profile",
-          approvals: "Validation & Bill Audit",
+          approvals: isRepNav ? "My Activity Status" : "Validation & Bill Audit",
           funds: "Funds & Distribution",
           submit: "Submit CRM Activity",
           settings: "Countries, Teams & Activities"
@@ -5764,7 +5769,9 @@ import {
         : ["Tableau de Bord & Synthèse", "Hiérarchie CRM multi-pays : Pays → Équipe → Manager → Délégué Médical"],
       reports: ["Rapports de Dépenses par Manager", "Allocations, distribution aux délégués et soldes finaux avec export CSV"],
       profile: ["Mon Profil & Sécurité", "Coordonnées (Email, SMS, WhatsApp), photo, hiérarchie et mot de passe"],
-      approvals: ["Validation & Audit Finance", "Étape 1 : Validation Manager · Étape 2 : Vérification des factures par la Finance"],
+      approvals: isRepNav
+        ? ["Suivi de Mes Activités", "Suivez l'avancement en direct : Étape L1 Superviseur → Étape L2 Responsable → Audit Finance"]
+        : ["Validation & Audit Finance", "Étape 1 : Validation Manager · Étape 2 : Vérification des factures par la Finance"],
       funds: ["Fonds Reçus & Distribution", "Suivi des allocations Société → Manager → Délégué et déclarations"],
       submit: ["Soumettre Activité CRM", "Déduction automatique des Fonds Reçus · Facture et preuve d'activité obligatoires"],
       settings: ["Pays, Équipes & Liste d'Activités", "Personnalisez vos 4 pays, équipes (10+ par pays), accès et activités CRM"]
@@ -5774,7 +5781,9 @@ import {
         : ["Dashboard & Fund Summary", "Multi-country CRM expense hierarchy: Country → Team → Manager → Medical Rep"],
       reports: ["Manager-Wise Expense Reports", "Complete allocation, rep distribution, and live final balances with CSV export"],
       profile: ["My Profile & Security", "Contact details (Email, SMS, WhatsApp), profile photo, reporting hierarchy & password"],
-      approvals: ["Validation & Finance Bill Audit", "Stage 1: Manager validates activity · Stage 2: Finance Team verifies bill value & details"],
+      approvals: isRepNav
+        ? ["My Activity Status", "Track live approval progress: L1 Supervisor → L2 Reporting Manager → Finance Bill Audit"]
+        : ["Validation & Finance Bill Audit", "Stage 1: Manager validates activity · Stage 2: Finance Team verifies bill value & details"],
       funds: ["Funds Received & Distribution", "Track company-to-manager allocations, manager-to-rep advances, and rep receipts"],
       submit: ["Submit CRM Activity", "Auto-deducts from Funds Received · Mandatory bill photo & activity proof required"],
       settings: ["Countries, Teams & Activity List", "Customize your 4 countries, scale up to 10+ teams per country, and edit CRM activities"]
@@ -9189,12 +9198,12 @@ import {
           : disputedTickets;
 
     el.innerHTML = `
-      <div class="balance-strip mb-16" style="grid-template-columns:repeat(4, minmax(0, 1fr)); padding:14px 18px;">
+      ${ui.role !== "rep" ? `<div class="balance-strip mb-16" style="grid-template-columns:repeat(4, minmax(0, 1fr)); padding:14px 18px;">
         <div class="bal-item"><span>Step 1 · Funds Send From</span><strong style="font-size:13px;">MICRO LABS HO FUNDS</strong></div>
         <div class="bal-item"><span>Step 2 · Funds Received From HO</span><strong style="font-size:13px;">HO Custodian / Agency</strong></div>
         <div class="bal-item"><span>Step 3 · Redistribute To</span><strong style="font-size:13px;">Reporting Supervisor</strong></div>
         <div class="bal-item"><span>Step 4 · Redistribute To</span><strong style="font-size:13px;">Respective Reporting Rep</strong></div>
-      </div>
+      </div>` : ""}
 
       <div class="card mb-16" id="fundTicketsCard">
         <div class="card-header" style="flex-wrap:wrap; gap:8px;">
@@ -10186,7 +10195,8 @@ import {
       .sort((a, b) => String(b.updatedAt || b.date || "").localeCompare(String(a.updatedAt || a.date || "")));
     const myDrafts = getMyDraftActivities();
     const isSelfMgrView = ui.role === "manager" || ui.role === "reporting_manager";
-    const rmOwnActivities = isSelfMgrView
+    const showOwnActsTable = isSelfMgrView || ui.role === "rep";
+    const rmOwnActivities = showOwnActsTable
       ? state.activities.filter(a => a.repId === rep.id && a.status !== "draft").sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
       : [];
     const submitCustAgencies = ui.role !== "admin"
@@ -10462,14 +10472,17 @@ import {
           </div>
         </form>
       </div>
-      ${isSelfMgrView ? `
+      ${showOwnActsTable ? `
       <div class="card" style="margin-top:16px;">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap; gap:8px;">
           <div>
-            <h2 class="card-title">My Submitted Activities (Own Funds)</h2>
-            <div class="card-sub">Activities submitted against your own personal fund account (${escHtml(rep.code)} — ${escHtml(rep.name)})</div>
+            <h2 class="card-title">${ui.role === "rep" ? "My Submitted Activities" : "My Submitted Activities (Own Funds)"}</h2>
+            <div class="card-sub">${ui.role === "rep" ? `Live L1 → L2 → Finance approval status of your submitted activities (${escHtml(rep.code)} — ${escHtml(rep.name)})` : `Activities submitted against your own personal fund account (${escHtml(rep.code)} — ${escHtml(rep.name)})`}</div>
           </div>
-          <span class="badge badge-blue">${rmOwnActivities.length} ${rmOwnActivities.length === 1 ? "activity" : "activities"}</span>
+          <div class="flex-center" style="flex-wrap:wrap; gap:8px;">
+            <span class="badge badge-blue">${rmOwnActivities.length} ${rmOwnActivities.length === 1 ? "activity" : "activities"}</span>
+            ${ui.role === "rep" ? `<button type="button" class="btn btn-secondary btn-sm" id="btnRepGoStatus">My Activity Status →</button>` : ""}
+          </div>
         </div>
         <div class="table-wrap">
           <table>
@@ -10485,13 +10498,15 @@ import {
                   <td>${renderL1L2FlowStripHtml(a)}</td>
                   <td class="text-right"><button type="button" class="btn btn-secondary btn-sm" data-rm-own-act="${escHtml(a.id)}">View Report</button></td>
                 </tr>`;
-              }).join("") : `<tr><td colspan="6" class="empty-state">No activities submitted yet against your own funds.</td></tr>`}
+              }).join("") : `<tr><td colspan="6" class="empty-state">${ui.role === "rep" ? "No activities submitted yet." : "No activities submitted yet against your own funds."}</td></tr>`}
             </tbody>
           </table>
         </div>
       </div>` : ""}
     `;
 
+    const btnRepGoStatus = document.getElementById("btnRepGoStatus");
+    if (btnRepGoStatus) btnRepGoStatus.onclick = () => { ui.view = "approvals"; render(); };
     el.querySelectorAll("[data-rm-own-act]").forEach(b => {
       b.onclick = () => openSingleActivityReportModal(b.dataset.rmOwnAct);
     });
