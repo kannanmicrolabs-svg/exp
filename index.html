@@ -8071,138 +8071,6 @@ import {
       return;
     }
 
-    const repIds = [...new Set(sorted.map(a => a.repId))];
-    const singleRep = repIds.length === 1 ? getRep(repIds[0]) : null;
-    const mgrIds = [...new Set(sorted.map(a => a.managerId).filter(Boolean))];
-    const singleMgr = mgrIds.length === 1 ? getManager(mgrIds[0]) : null;
-    const refCountry = singleRep ? singleRep.countryId : (sorted[0]?.countryId || ui.drillCountry);
-    const approvedSum = sorted.filter(a => a.status === "approved").reduce((s, a) => s + Number(a.amount || 0), 0);
-    const pendingSum = sorted.filter(a => a.status === "pending").reduce((s, a) => s + Number(a.amount || 0), 0);
-    const rejectedSum = sorted.filter(a => a.status === "rejected").reduce((s, a) => s + Number(a.amount || 0), 0);
-    const rs = singleRep ? repStats(singleRep.id) : null;
-
-    const rowsHtml = sorted.map(a => {
-      const m = getManager(a.managerId);
-      const r = getRep(a.repId);
-      const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
-      const statusCls = a.status === "approved" ? "st-app" : a.status === "rejected" ? "st-rej" : "st-pen";
-      return `<tr>
-        <td class="num">${escHtml(a.date)}</td>
-        <td class="num">${escHtml(a.id)}</td>
-        <td>${escHtml(m?.name || "")}</td>
-        <td><strong>${escHtml(r?.name || "")}</strong><div class="sub">${escHtml(r?.code || "")}${r?.hq ? ` · ${escHtml(r.hq)}` : ""}</div></td>
-        <td><strong>${escHtml(actName)}</strong></td>
-        <td>${escHtml(a.stakeholderName || "")}<div class="sub">${escHtml(a.stakeholderType || "")}</div></td>
-        <td>${escHtml(a.notes || "")}${a.rejectReason ? `<div class="sub rej">Rejected: ${escHtml(a.rejectReason)}</div>` : ""}</td>
-        <td class="num right"><strong>${escHtml(fmtMoney(a.amount, a.countryId))}</strong></td>
-        <td><span class="badge ${statusCls}">${escHtml(String(a.status || "").toUpperCase())}</span>${(() => {
-          const fm = financeStatusMeta(a);
-          if (!fm) return "";
-          const fCls = fm.badgeCls === "badge-approved" ? "st-app" : fm.badgeCls === "badge-rejected" ? "st-rej" : "st-pen";
-          return `<div class="sub"><span class="badge ${fCls}">${escHtml(fm.label)}</span></div>`;
-        })()}</td>
-      </tr>`;
-    }).join("");
-
-    // Group detailed proof cards (with photos) by each Medical Rep
-    const byRep = new Map();
-    sorted.forEach(a => {
-      if (!byRep.has(a.repId)) byRep.set(a.repId, []);
-      byRep.get(a.repId).push(a);
-    });
-
-    const proofsHtml = [...byRep.entries()].map(([rid, repList]) => {
-      const r = getRep(rid);
-      const m = r ? getManager(r.managerId) : null;
-      const c = r ? getCountry(r.countryId) : null;
-      const t = r ? getTeam(r.teamId) : null;
-      const rstat = repStats(rid);
-      const cards = repList.map(a => {
-        const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
-        const statusCls = a.status === "approved" ? "st-app" : a.status === "rejected" ? "st-rej" : "st-pen";
-        const bills = getActivityFiles(a, "bill");
-        const actFiles = getActivityFiles(a, "activity");
-        const renderPrintTile = (f, idx, label) => {
-          if (isPdfFile(f)) {
-            const isHttp = /^https?:\/\//i.test(f.url || "");
-            return `<div class="proof-img-box proof-pdf-box">
-              <div class="proof-cap">${label} PDF #${idx + 1}</div>
-              <div class="pdf-print-inner">
-                <span class="pdf-print-badge">PDF</span>
-                <div class="pdf-print-name">${escHtml(f.name)}</div>
-                ${isHttp ? `<a href="${escHtml(f.url)}" target="_blank" style="font-size:10px; color:#002395;">Open PDF link</a>` : `<div class="sub">Attached PDF — open/download inside app</div>`}
-              </div>
-            </div>`;
-          }
-          return `<div class="proof-img-box"><div class="proof-cap">${label} #${idx + 1}</div><img src="${escHtml(f.url)}" alt="${escHtml(f.name)}" /></div>`;
-        };
-        const billHtml = bills.length
-          ? bills.map((f, i) => renderPrintTile(f, i, "Bill / Receipt")).join("")
-          : `<div class="proof-img-box missing"><div class="proof-cap">Bill / Receipt</div><div class="missing-txt">No bill attached</div></div>`;
-        const actHtml = actFiles.length
-          ? actFiles.map((f, i) => renderPrintTile(f, i, "Activity Proof")).join("")
-          : `<div class="proof-img-box missing"><div class="proof-cap">Activity Proof</div><div class="missing-txt">No activity proof attached</div></div>`;
-        return `<div class="proof-card">
-          <div class="proof-head">
-            <div>
-              <span class="badge ${statusCls}">${escHtml(String(a.status || "").toUpperCase())}</span>
-              ${(() => {
-                const fm = financeStatusMeta(a);
-                if (!fm) return "";
-                const fCls = fm.badgeCls === "badge-approved" ? "st-app" : fm.badgeCls === "badge-rejected" ? "st-rej" : "st-pen";
-                return `<span class="badge ${fCls}" style="margin-left:4px;">${escHtml(fm.label)}</span>`;
-              })()}
-              <span class="num" style="font-weight:700; margin-left:6px;">${escHtml(a.id)}</span>
-              <span class="sub" style="display:inline; margin-left:6px;">${escHtml(a.date)}</span>
-              <div style="font-weight:700; font-size:13px; margin-top:4px;">${escHtml(actName)}</div>
-              <div class="sub"><strong>${escHtml(a.stakeholderType || "Stakeholder")}:</strong> ${escHtml(a.stakeholderName || "")}</div>
-              ${(a.participantsCount || (Array.isArray(a.doctors) && a.doctors.length)) ? `<div class="sub"><strong>Drs / Participants:</strong> ${escHtml(String(a.participantsCount || a.doctors.length))}</div>` : ""}
-              <div class="sub">${escHtml(a.notes || "")}</div>
-              <div class="sub"><strong>Approval Flow:</strong> ${a.l1ApprovedBy ? `L1 ✓ ${escHtml(a.l1ApprovedBy)} (${escHtml(a.l1ApprovedAt || "")})` : (a.status === "pending" ? "Pending L1" : "L1 —")} · ${a.l2ApprovedBy ? `L2 ✓ ${escHtml(a.l2ApprovedBy)} (${escHtml(a.l2ApprovedAt || "")})` : (a.status === "pending" && getActivityApprovalStage(a) === "l2" ? "Pending L2" : a.status === "approved" ? "L2 Approved" : "—")}</div>
-              ${a.financeStatus === "verified" ? `<div class="sub"><strong>Finance Verified by ${escHtml(a.financeBy || "Finance Team")}</strong> on ${escHtml(a.financeAt || "")}${a.financeNote ? ` · ${escHtml(a.financeNote)}` : ""}</div>` : ""}
-              ${a.rejectReason ? `<div class="sub rej"><strong>Rejected:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
-            </div>
-            <div class="num right" style="font-size:15px; font-weight:800; color:#002395; white-space:nowrap;">${escHtml(fmtMoney(a.amount, a.countryId))}</div>
-          </div>
-          ${(Array.isArray(a.doctors) && a.doctors.length) ? `<table style="margin:6px 0 8px; font-size:10px;"><thead><tr><th>Unique Dr ID</th><th>Doctor Name</th><th>Specialty</th><th>Hospital / Clinic</th></tr></thead><tbody>${a.doctors.map(d => `<tr><td class="num">${escHtml(d.code || "—")}</td><td>${escHtml(d.name)}</td><td>${escHtml(d.specialty || "—")}</td><td>${escHtml(d.hospital || "—")}</td></tr>`).join("")}</tbody></table>` : ""}
-          ${(Array.isArray(a.businessSupport) && a.businessSupport.length) ? (() => {
-            const bs = computeBusinessSupportSummary(a.businessSupport);
-            const showVals = canSeeProductValues();
-            return `<table style="margin:6px 0 8px; font-size:10px;">
-              <thead><tr><th>Product Name</th><th class="right">Current Units</th><th class="right">Expected Units</th>${showVals ? `<th class="right">Unit €</th><th class="right">Current €</th><th class="right">Expected €</th>` : ""}</tr></thead>
-              <tbody>
-                ${bs.rows.map(x => `<tr><td>${escHtml(x.productName)}</td><td class="right num">${x.curU.toLocaleString()}</td><td class="right num">${x.expU.toLocaleString()}</td>${showVals ? `<td class="right num">${x.unitEur !== null ? escHtml(fmtEur(x.unitEur)) : "—"}</td><td class="right num">${x.curEur !== null ? escHtml(fmtEur(x.curEur)) : "—"}</td><td class="right num">${x.expEur !== null ? escHtml(fmtEur(x.expEur)) : "—"}</td>` : ""}</tr>`).join("")}
-                <tr style="background:#f1f5fb; font-weight:700;"><td>Total</td><td class="right num">${bs.totalCurUnits.toLocaleString()}</td><td class="right num">${bs.totalExpUnits.toLocaleString()}</td>${showVals ? `<td class="right">—</td><td class="right num">${escHtml(fmtEur(bs.totalCurEur))}</td><td class="right num">${escHtml(fmtEur(bs.totalExpEur))}</td>` : ""}</tr>
-              </tbody>
-            </table>`;
-          })() : ""}
-          <div class="proof-imgs">${billHtml}${actHtml}</div>
-        </div>`;
-      }).join("");
-      return `<div class="rep-proof-group">
-        <div class="rep-proof-head">
-          <div><strong>${escHtml(r?.name || rid)} (${escHtml(r?.code || "")})</strong>${r?.hq ? ` · HQ: ${escHtml(r.hq)}` : ""}
-            <span class="sub" style="display:block;">${escHtml(c?.name || "")} · ${escHtml(t?.name || "")} · Supervisor: ${escHtml(m?.name || "")}${(() => { const rm = m ? getReportingManagerForSupervisor(m.id) : null; return rm ? ` · Reporting Manager: ${escHtml(rm.name)}` : ""; })()}</span>
-          </div>
-          <div class="sub right" style="white-space:nowrap;">
-            Funds Received: <strong>${escHtml(fmtMoney(rstat.received, r?.countryId))}</strong> ·
-            Available: <strong>${escHtml(fmtMoney(rstat.available, r?.countryId))}</strong>
-          </div>
-        </div>
-        ${cards}
-      </div>`;
-    }).join("");
-
-    const kpiHtml = `
-      <div class="kpis">
-        <div class="kpi"><span>Activities</span><strong>${sorted.length}</strong></div>
-        <div class="kpi"><span>Approved Spend</span><strong>${escHtml(fmtMoney(approvedSum, refCountry))}</strong></div>
-        <div class="kpi"><span>Pending</span><strong>${escHtml(fmtMoney(pendingSum, refCountry))}</strong></div>
-        <div class="kpi"><span>Rejected</span><strong>${escHtml(fmtMoney(rejectedSum, refCountry))}</strong></div>
-        ${rs ? `<div class="kpi"><span>Funds Received</span><strong>${escHtml(fmtMoney(rs.received, refCountry))}</strong></div>
-                <div class="kpi"><span>Available Balance</span><strong>${escHtml(fmtMoney(rs.available, refCountry))}</strong></div>` : ""}
-      </div>`;
-
     const isFr = currentLang === "fr";
     const pTxt = {
       printBtn: isFr ? "Imprimer / Enregistrer PDF" : "Print / Save PDF",
@@ -8220,6 +8088,39 @@ import {
       thNotes: isFr ? "Détails / Notes" : "Details / Notes",
       thVal: isFr ? "Montant" : "Value",
       thStatus: isFr ? "Statut" : "Status",
+      kpiAct: isFr ? "Activités" : "Activities",
+      kpiApp: isFr ? "Dépenses Approuvées" : "Approved Spend",
+      kpiPen: isFr ? "En Attente" : "Pending",
+      kpiRej: isFr ? "Rejetées" : "Rejected",
+      kpiRec: isFr ? "Fonds Reçus" : "Funds Received",
+      kpiAvl: isFr ? "Solde Disponible" : "Available Balance",
+      lblSupInline: isFr ? "Superviseur" : "Supervisor",
+      lblRmInline: isFr ? "Responsable" : "Reporting Manager",
+      lblRecInline: isFr ? "Fonds Reçus" : "Funds Received",
+      lblAvlInline: isFr ? "Disponible" : "Available",
+      lblDrsPart: isFr ? "Médecins / Participants" : "Drs / Participants",
+      lblAppFlow: isFr ? "Circuit de Validation" : "Approval Flow",
+      lblPendL1: isFr ? "En attente N1" : "Pending L1",
+      lblPendL2: isFr ? "En attente N2" : "Pending L2",
+      lblL2App: isFr ? "N2 Approuvé" : "L2 Approved",
+      lblFinBy: isFr ? "Vérifié Finance par" : "Finance Verified by",
+      lblRej: isFr ? "Rejeté" : "Rejected",
+      lblDrId: isFr ? "ID Unique Médecin" : "Unique Dr ID",
+      lblDrName: isFr ? "Nom du Médecin" : "Doctor Name",
+      lblSpec: isFr ? "Spécialité" : "Specialty",
+      lblHosp: isFr ? "Hôpital / Clinique" : "Hospital / Clinic",
+      lblProd: isFr ? "Nom du Produit" : "Product Name",
+      lblCurU: isFr ? "Unités Actuelles" : "Current Units",
+      lblExpU: isFr ? "Unités Attendues" : "Expected Units",
+      lblUnitE: isFr ? "Unité €" : "Unit €",
+      lblCurE: isFr ? "Actuel €" : "Current €",
+      lblExpE: isFr ? "Attendu €" : "Expected €",
+      lblBill: isFr ? "Facture / Reçu" : "Bill / Receipt",
+      lblActPf: isFr ? "Preuve d'Activité" : "Activity Proof",
+      lblNoBill: isFr ? "Aucune facture jointe" : "No bill attached",
+      lblNoAct: isFr ? "Aucune preuve d'activité jointe" : "No activity proof attached",
+      lblOpenPdf: isFr ? "Ouvrir le lien PDF" : "Open PDF link",
+      lblAttPdf: isFr ? "PDF joint — ouvrir dans l'application" : "Attached PDF — open/download inside app",
       sigTitle: isFr ? "Approbations & Signatures" : "Approval & Signatures",
       sigMgr: isFr ? "Manager — Signature & Date" : "Manager Signature & Date",
       sigSup: isFr ? "Superviseur — Signature & Date" : "Supervisor Signature & Date",
@@ -8230,20 +8131,209 @@ import {
       footTotal: isFr ? "Total affiché :" : "Total shown:",
       footAct: isFr ? "activités. Valeur active (Approuvé + En attente) :" : "activities. Active value (Approved + Pending):"
     };
-    const html = `<!DOCTYPE html><html lang="${currentLang}"><head><meta charset="UTF-8"><title>${escHtml(title)}</title>
+
+    const fmtPrintStatus = st => {
+      const u = String(st || "").toUpperCase();
+      if (!isFr) return u;
+      return ({ APPROVED: "APPROUVÉ", PENDING: "EN ATTENTE", REJECTED: "REJETÉ", DRAFT: "BROUILLON" })[u] || u;
+    };
+    const fmtPrintFinLabel = lbl => {
+      if (!isFr) return lbl;
+      return ({
+        "FINANCE VERIFIED ✓": "VÉRIFIÉ FINANCE ✓",
+        "AWAITING FINANCE AUDIT": "ATTENTE AUDIT FINANCE",
+        "FINANCE REJECTED": "REJETÉ FINANCE"
+      })[lbl] || lbl;
+    };
+    const fmtPrintNotes = raw => {
+      const s = String(raw || "");
+      if (!isFr) return s;
+      return s.replace(/submitted with (\d+) bill & (\d+) activity file\(s\)\./i, "soumis avec $1 facture(s) et $2 preuve(s) d'activité.");
+    };
+    const fmtPrintStType = st => {
+      const s = String(st || (isFr ? "Interlocuteur" : "Stakeholder"));
+      return isFr ? trText(s) : s;
+    };
+    const fmtPrintStName = (stType, stName) => {
+      const s = String(stName || "");
+      return String(stType || "").trim().toLowerCase() === "doctor" ? stripAccentsUpper(s) : s;
+    };
+
+    const printTitle = isFr
+      ? String(title || "")
+          .replace(/^CRM Activity Detail Report$/, "Rapport Détaillé des Activités CRM")
+          .replace(/^Delegate Activity Report — /, "Rapport d'Activité Délégué — ")
+          .replace(/^Supervisor Activity Report — /, "Rapport d'Activité Superviseur — ")
+      : title;
+    const printSubtitle = isFr
+      ? String(subtitle || "Micro Labs CRM")
+          .replace(/\bAll Countries\b/g, "Tous les Pays")
+          .replace(/\bAll Teams\b/g, "Toutes les Équipes")
+          .replace(/\bAll Managers\b/g, "Tous les Managers")
+          .replace(/\bAll Medical Reps\b/g, "Tous les Délégués")
+          .replace(/\bAll Activities\b/g, "Toutes les Activités")
+      : (subtitle || "Micro Labs CRM");
+
+    const repIds = [...new Set(sorted.map(a => a.repId))];
+    const singleRep = repIds.length === 1 ? getRep(repIds[0]) : null;
+    const mgrIds = [...new Set(sorted.map(a => a.managerId).filter(Boolean))];
+    const singleMgr = mgrIds.length === 1 ? getManager(mgrIds[0]) : null;
+    const rmSet = new Map();
+    sorted.forEach(a => {
+      const r = getRep(a.repId);
+      const m = getManager(a.managerId);
+      const rm = (r ? getRepReportingChain(r).l2 : null) || (m ? getReportingManagerForSupervisor(m.id) : null);
+      if (rm && rm.id) rmSet.set(rm.id, rm);
+    });
+    const singleRm = rmSet.size === 1 ? [...rmSet.values()][0] : null;
+    const refCountry = singleRep ? singleRep.countryId : (sorted[0]?.countryId || ui.drillCountry);
+    const approvedSum = sorted.filter(a => a.status === "approved").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const pendingSum = sorted.filter(a => a.status === "pending").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const rejectedSum = sorted.filter(a => a.status === "rejected").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const rs = singleRep ? repStats(singleRep.id) : null;
+
+    const rowsHtml = sorted.map(a => {
+      const m = getManager(a.managerId);
+      const r = getRep(a.repId);
+      const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+      const statusCls = a.status === "approved" ? "st-app" : a.status === "rejected" ? "st-rej" : "st-pen";
+      return `<tr>
+        <td class="num">${escHtml(a.date)}</td>
+        <td class="num">${escHtml(a.id)}</td>
+        <td>${escHtml(m?.name || "")}</td>
+        <td><strong>${escHtml(r?.name || "")}</strong><div class="sub">${escHtml(r?.code || "")}${r?.hq ? ` · ${escHtml(r.hq)}` : ""}</div></td>
+        <td><strong>${escHtml(actName)}</strong></td>
+        <td>${escHtml(fmtPrintStName(a.stakeholderType, a.stakeholderName))}<div class="sub">${escHtml(fmtPrintStType(a.stakeholderType))}</div></td>
+        <td>${escHtml(fmtPrintNotes(a.notes))}${a.rejectReason ? `<div class="sub rej">${pTxt.lblRej} : ${escHtml(a.rejectReason)}</div>` : ""}</td>
+        <td class="num right"><strong>${escHtml(fmtMoney(a.amount, a.countryId))}</strong></td>
+        <td><span class="badge ${statusCls}">${escHtml(fmtPrintStatus(a.status))}</span>${(() => {
+          const fm = financeStatusMeta(a);
+          if (!fm) return "";
+          const fCls = fm.badgeCls === "badge-approved" ? "st-app" : fm.badgeCls === "badge-rejected" ? "st-rej" : "st-pen";
+          return `<div class="sub"><span class="badge ${fCls}">${escHtml(fmtPrintFinLabel(fm.label))}</span></div>`;
+        })()}</td>
+      </tr>`;
+    }).join("");
+
+    // Group detailed proof cards (with photos) by each Medical Rep
+    const byRep = new Map();
+    sorted.forEach(a => {
+      if (!byRep.has(a.repId)) byRep.set(a.repId, []);
+      byRep.get(a.repId).push(a);
+    });
+
+    const proofsHtml = [...byRep.entries()].map(([rid, repList]) => {
+      const r = getRep(rid);
+      const m = r ? getManager(r.managerId) : null;
+      const c = r ? getCountry(r.countryId) : null;
+      const t = r ? getTeam(r.teamId) : null;
+      const rstat = repStats(rid);
+      const cardList = repList.map(a => {
+        const actName = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
+        const statusCls = a.status === "approved" ? "st-app" : a.status === "rejected" ? "st-rej" : "st-pen";
+        const bills = getActivityFiles(a, "bill");
+        const actFiles = getActivityFiles(a, "activity");
+        const renderPrintTile = (f, idx, label) => {
+          if (isPdfFile(f)) {
+            const isHttp = /^https?:\/\//i.test(f.url || "");
+            return `<div class="proof-img-box proof-pdf-box">
+              <div class="proof-cap">${label} PDF #${idx + 1}</div>
+              <div class="pdf-print-inner">
+                <span class="pdf-print-badge">PDF</span>
+                <div class="pdf-print-name">${escHtml(f.name)}</div>
+                ${isHttp ? `<a href="${escHtml(f.url)}" target="_blank" style="font-size:10px; color:#002395;">${pTxt.lblOpenPdf}</a>` : `<div class="sub">${pTxt.lblAttPdf}</div>`}
+              </div>
+            </div>`;
+          }
+          return `<div class="proof-img-box"><div class="proof-cap">${label} #${idx + 1}</div><img src="${escHtml(f.url)}" alt="${escHtml(f.name)}" /></div>`;
+        };
+        const billHtml = bills.length
+          ? bills.map((f, i) => renderPrintTile(f, i, pTxt.lblBill)).join("")
+          : `<div class="proof-img-box missing"><div class="proof-cap">${pTxt.lblBill}</div><div class="missing-txt">${pTxt.lblNoBill}</div></div>`;
+        const actHtml = actFiles.length
+          ? actFiles.map((f, i) => renderPrintTile(f, i, pTxt.lblActPf)).join("")
+          : `<div class="proof-img-box missing"><div class="proof-cap">${pTxt.lblActPf}</div><div class="missing-txt">${pTxt.lblNoAct}</div></div>`;
+        const l1Lbl = a.l1ApprovedBy ? `${isFr ? "N1" : "L1"} ✓ ${escHtml(a.l1ApprovedBy)} (${escHtml(a.l1ApprovedAt || "")})` : (a.status === "pending" ? pTxt.lblPendL1 : `${isFr ? "N1" : "L1"} —`);
+        const l2Lbl = a.l2ApprovedBy ? `${isFr ? "N2" : "L2"} ✓ ${escHtml(a.l2ApprovedBy)} (${escHtml(a.l2ApprovedAt || "")})` : (a.status === "pending" && getActivityApprovalStage(a) === "l2" ? pTxt.lblPendL2 : a.status === "approved" ? pTxt.lblL2App : "—");
+        return `<div class="proof-card">
+          <div class="proof-head">
+            <div>
+              <span class="badge ${statusCls}">${escHtml(fmtPrintStatus(a.status))}</span>
+              ${(() => {
+                const fm = financeStatusMeta(a);
+                if (!fm) return "";
+                const fCls = fm.badgeCls === "badge-approved" ? "st-app" : fm.badgeCls === "badge-rejected" ? "st-rej" : "st-pen";
+                return `<span class="badge ${fCls}" style="margin-left:4px;">${escHtml(fmtPrintFinLabel(fm.label))}</span>`;
+              })()}
+              <span class="num" style="font-weight:700; margin-left:6px;">${escHtml(a.id)}</span>
+              <span class="sub" style="display:inline; margin-left:6px;">${escHtml(a.date)}</span>
+              <div style="font-weight:700; font-size:13px; margin-top:4px;">${escHtml(actName)}</div>
+              <div class="sub"><strong>${escHtml(fmtPrintStType(a.stakeholderType))}:</strong> ${escHtml(fmtPrintStName(a.stakeholderType, a.stakeholderName))}</div>
+              ${(a.participantsCount || (Array.isArray(a.doctors) && a.doctors.length)) ? `<div class="sub"><strong>${pTxt.lblDrsPart}:</strong> ${escHtml(String(a.participantsCount || a.doctors.length))}</div>` : ""}
+              <div class="sub">${escHtml(fmtPrintNotes(a.notes))}</div>
+              <div class="sub"><strong>${pTxt.lblAppFlow}:</strong> ${l1Lbl} · ${l2Lbl}</div>
+              ${a.financeStatus === "verified" ? `<div class="sub"><strong>${pTxt.lblFinBy} ${escHtml(a.financeBy || "Finance Team")}</strong> (${escHtml(a.financeAt || "")})${a.financeNote ? ` · ${escHtml(a.financeNote)}` : ""}</div>` : ""}
+              ${a.rejectReason ? `<div class="sub rej"><strong>${pTxt.lblRej}:</strong> ${escHtml(a.rejectReason)}</div>` : ""}
+            </div>
+            <div class="num right" style="font-size:15px; font-weight:800; color:#002395; white-space:nowrap;">${escHtml(fmtMoney(a.amount, a.countryId))}</div>
+          </div>
+          ${(Array.isArray(a.doctors) && a.doctors.length) ? `<table style="margin:6px 0 8px; font-size:10px;"><thead><tr><th>${pTxt.lblDrId}</th><th>${pTxt.lblDrName}</th><th>${pTxt.lblSpec}</th><th>${pTxt.lblHosp}</th></tr></thead><tbody>${a.doctors.map(d => `<tr><td class="num">${escHtml(d.code || "—")}</td><td>${escHtml(stripAccentsUpper(d.name))}</td><td>${escHtml(stripAccentsUpper(d.specialty) || "—")}</td><td>${escHtml(stripAccentsUpper(d.hospital) || "—")}</td></tr>`).join("")}</tbody></table>` : ""}
+          ${(Array.isArray(a.businessSupport) && a.businessSupport.length) ? (() => {
+            const bs = computeBusinessSupportSummary(a.businessSupport);
+            const showVals = canSeeProductValues();
+            return `<table style="margin:6px 0 8px; font-size:10px;">
+              <thead><tr><th>${pTxt.lblProd}</th><th class="right">${pTxt.lblCurU}</th><th class="right">${pTxt.lblExpU}</th>${showVals ? `<th class="right">${pTxt.lblUnitE}</th><th class="right">${pTxt.lblCurE}</th><th class="right">${pTxt.lblExpE}</th>` : ""}</tr></thead>
+              <tbody>
+                ${bs.rows.map(x => `<tr><td>${escHtml(x.productName)}</td><td class="right num">${x.curU.toLocaleString()}</td><td class="right num">${x.expU.toLocaleString()}</td>${showVals ? `<td class="right num">${x.unitEur !== null ? escHtml(fmtEur(x.unitEur)) : "—"}</td><td class="right num">${x.curEur !== null ? escHtml(fmtEur(x.curEur)) : "—"}</td><td class="right num">${x.expEur !== null ? escHtml(fmtEur(x.expEur)) : "—"}</td>` : ""}</tr>`).join("")}
+                <tr style="background:#f1f5fb; font-weight:700;"><td>Total</td><td class="right num">${bs.totalCurUnits.toLocaleString()}</td><td class="right num">${bs.totalExpUnits.toLocaleString()}</td>${showVals ? `<td class="right">—</td><td class="right num">${escHtml(fmtEur(bs.totalCurEur))}</td><td class="right num">${escHtml(fmtEur(bs.totalExpEur))}</td>` : ""}</tr>
+              </tbody>
+            </table>`;
+          })() : ""}
+          <div class="proof-imgs">${billHtml}${actHtml}</div>
+        </div>`;
+      });
+      const repHeadHtml = `<div class="rep-proof-head">
+          <div><strong>${escHtml(r?.name || rid)} (${escHtml(r?.code || "")})</strong>${r?.hq ? ` · HQ: ${escHtml(r.hq)}` : ""}
+            <span class="sub" style="display:block;">${escHtml(c?.name || "")} · ${escHtml(t?.name || "")} · ${pTxt.lblSupInline}: ${escHtml(m?.name || "")}${(() => { const rm = m ? getReportingManagerForSupervisor(m.id) : null; return rm ? ` · ${pTxt.lblRmInline}: ${escHtml(rm.name)}` : ""; })()}</span>
+          </div>
+          <div class="sub right" style="white-space:nowrap;">
+            ${pTxt.lblRecInline}: <strong>${escHtml(fmtMoney(rstat.received, r?.countryId))}</strong> ·
+            ${pTxt.lblAvlInline}: <strong>${escHtml(fmtMoney(rstat.available, r?.countryId))}</strong>
+          </div>
+        </div>`;
+      const firstCard = cardList[0] || "";
+      const restCards = cardList.slice(1).join("");
+      return `<div class="rep-proof-group">
+        <div class="rep-proof-lead">${repHeadHtml}${firstCard}</div>
+        ${restCards}
+      </div>`;
+    }).join("");
+
+    const kpiHtml = `
+      <div class="kpis">
+        <div class="kpi"><span>${pTxt.kpiAct}</span><strong>${sorted.length}</strong></div>
+        <div class="kpi"><span>${pTxt.kpiApp}</span><strong>${escHtml(fmtMoney(approvedSum, refCountry))}</strong></div>
+        <div class="kpi"><span>${pTxt.kpiPen}</span><strong>${escHtml(fmtMoney(pendingSum, refCountry))}</strong></div>
+        <div class="kpi"><span>${pTxt.kpiRej}</span><strong>${escHtml(fmtMoney(rejectedSum, refCountry))}</strong></div>
+        ${rs ? `<div class="kpi"><span>${pTxt.kpiRec}</span><strong>${escHtml(fmtMoney(rs.received, refCountry))}</strong></div>
+                <div class="kpi"><span>${pTxt.kpiAvl}</span><strong>${escHtml(fmtMoney(rs.available, refCountry))}</strong></div>` : ""}
+      </div>`;
+
+    const activeTotalWords = amountToWords(approvedSum + pendingSum, refCountry);
+    const html = `<!DOCTYPE html><html lang="${currentLang}"><head><meta charset="UTF-8"><title>${escHtml(printTitle)}</title>
       <style>
         * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 22px; font-size: 11.5px; }
         h1 { margin: 0 0 4px; font-size: 18px; color: #002654; }
-        h2 { margin: 20px 0 8px; font-size: 14px; color: #002654; border-bottom: 2px solid #002395; padding-bottom: 4px; }
+        h2 { margin: 20px 0 8px; font-size: 14px; color: #002654; border-bottom: 2px solid #002395; padding-bottom: 4px; break-after: avoid; page-break-after: avoid; }
         .tricolor-print { height: 4px; display: flex; margin-bottom: 12px; }
         .meta { color: #33456b; margin-bottom: 12px; font-size: 11.5px; }
         .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #f7f9fc; border: 1px solid #b6c6e3; border-radius: 6px; padding: 10px 12px; margin-bottom: 16px; }
         .toolbar label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; font-size: 12px; }
-        .kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-        .kpi { border: 1px solid #b6c6e3; border-left: 4px solid #002395; border-radius: 4px; padding: 8px 12px; min-width: 116px; background: #fff; }
-        .kpi span { display: block; font-size: 9.5px; text-transform: uppercase; color: #556789; font-weight: 700; }
-        .kpi strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+        .kpis { display: grid; grid-template-columns: repeat(${rs ? 6 : 4}, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+        .kpi { border: 1px solid #b6c6e3; border-left: 4px solid #002395; border-radius: 4px; padding: 7px 10px; background: #fff; min-width: 0; }
+        .kpi span { display: block; font-size: 8.5px; text-transform: uppercase; color: #556789; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .kpi strong { font-size: 13px; font-variant-numeric: tabular-nums; display: block; margin-top: 2px; }
         table { width: 100%; border-collapse: collapse; margin-top: 6px; }
         th { background: #f1f5fb; border: 1px solid #b6c6e3; padding: 6px 5px; text-align: left; font-size: 9.5px; text-transform: uppercase; color: #002654; }
         td { border: 1px solid #d8e1f0; padding: 6px 5px; vertical-align: top; }
@@ -8256,10 +8346,13 @@ import {
         .st-pen { background: #fef2f3; color: #c8102e; border: 1px solid #f8c6cb; }
         .st-rej { background: #c8102e; color: #ffffff; }
         .rep-proof-group { margin-top: 14px; }
+        .rep-proof-lead { break-inside: avoid; page-break-inside: avoid; }
         .rep-proof-head {
           display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
           background: #eef3fc; border: 1px solid #b8ccf4; border-left: 4px solid #002395; border-radius: 4px;
-          padding: 8px 10px; margin-bottom: 8px; break-after: avoid; page-break-after: avoid;
+          padding: 8px 10px; margin-bottom: 8px;
+          break-inside: avoid; page-break-inside: avoid;
+          break-after: avoid; page-break-after: avoid;
         }
         .proof-card {
           border: 1px solid #b6c6e3; border-radius: 6px; padding: 10px; margin-bottom: 10px; background: #fff;
@@ -8307,8 +8400,8 @@ import {
         <img class="print-logo-ml" src="${BRAND_LOGO_ML}" alt="Micro Labs Logo" />
         <div class="print-brand-center">
           <div class="print-org-tag">MICRO LABS LIMITED · CEMAC</div>
-          <h1>${escHtml(title)}</h1>
-          <div class="meta" style="margin-bottom:0;">${escHtml(subtitle || "Micro Labs CRM")} · ${pTxt.gen} ${escHtml(new Date().toLocaleString())}</div>
+          <h1>${escHtml(printTitle)}</h1>
+          <div class="meta" style="margin-bottom:0;">${escHtml(printSubtitle)} · ${pTxt.gen} ${escHtml(new Date().toLocaleString())}</div>
         </div>
         <img class="print-logo-50y" src="${BRAND_LOGO_50Y}" alt="Micro Labs 50 Years" />
       </div>
@@ -8335,7 +8428,7 @@ import {
           <tbody>
             <tr>
               <td>
-                <div class="sig-row"><strong>${pTxt.lblName}</strong> ________________________</div>
+                <div class="sig-row"><strong>${pTxt.lblName}</strong> ${singleRm ? escHtml(singleRm.name) : "________________________"}</div>
                 <div class="sig-row"><strong>${pTxt.lblSign}</strong></div>
                 <div class="sig-space"></div>
                 <div class="sig-row"><strong>${pTxt.lblDate}</strong> ____ / ____ / ________</div>
@@ -8356,7 +8449,7 @@ import {
           </tbody>
         </table>
       </div>
-      <div class="foot">Micro Labs CRM — ${pTxt.footTotal} ${sorted.length} ${pTxt.footAct} <strong>${escHtml(fmtMoney(approvedSum + pendingSum, refCountry))}</strong>.</div>
+      <div class="foot">Micro Labs CRM — ${pTxt.footTotal} ${sorted.length} ${pTxt.footAct} <strong>${escHtml(fmtMoney(approvedSum + pendingSum, refCountry))}</strong>${activeTotalWords ? ` (${escHtml(activeTotalWords)})` : ""}.</div>
       <script>
         (function() {
           function waitForImages() {
