@@ -470,7 +470,7 @@
 
   /* Compact Excel-style 2-line fund redistribution rows */
   .fund-excel-card { overflow: hidden; margin-bottom: 16px; }
-  .fund-excel-section { border-bottom: 1px solid var(--border); }
+  .fund-excel-section { border-bottom: 3px solid #dbe4f0; }
   .fund-excel-section:last-child { border-bottom: none; }
   .fund-excel-head {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: nowrap;
@@ -480,6 +480,38 @@
   .fund-excel-head .badge { flex-shrink: 0; }
   .fund-excel-head .card-title { font-size: 13px; margin: 0; }
   .fund-excel-head .card-sub { font-size: 11px; margin: 0; }
+  .fund-excel-section .fund-linear-form input,
+  .fund-excel-section .fund-linear-form select { background-color: #ffffff; }
+  .fund-excel-section .fund-linear-form input:disabled,
+  .fund-excel-section .fund-linear-form select:disabled { background-color: #f1f5f9; color: var(--text-muted); }
+
+  /* Color-coded fund boxes: HQ (Deep Navy), HO Custodian (Royal Blue), Agency->Manager/Rep (Deep Teal) */
+  .fund-sec-hq { border-left: 4px solid #002654; }
+  .fund-sec-hq .fund-excel-head { background: #e6edf7; border-bottom-color: #c5d4ea; }
+  .fund-sec-hq .fund-excel-head .card-title { color: #002654; }
+  .fund-sec-hq .fund-excel-head .card-sub { color: #3e5273; }
+  .fund-sec-hq .fund-excel-head .badge { background: #002654; color: #ffffff; border-color: #002654; }
+  .fund-sec-hq .fund-linear-form { background: #f7f9fd; }
+  .fund-sec-hq .fund-linear-act .btn-primary { background: #002654; border-color: #002654; }
+  .fund-sec-hq .fund-linear-act .btn-primary:hover { background: #001a3d; border-color: #001a3d; }
+
+  .fund-sec-ho { border-left: 4px solid #002395; }
+  .fund-sec-ho .fund-excel-head { background: #e8eeff; border-bottom-color: #c7d5fb; }
+  .fund-sec-ho .fund-excel-head .card-title { color: #002395; }
+  .fund-sec-ho .fund-excel-head .card-sub { color: #3b4f7d; }
+  .fund-sec-ho .fund-excel-head .badge { background: #002395; color: #ffffff; border-color: #002395; }
+  .fund-sec-ho .fund-linear-form { background: #f8faff; }
+  .fund-sec-ho .fund-linear-act .btn-primary { background: #002395; border-color: #002395; }
+  .fund-sec-ho .fund-linear-act .btn-primary:hover { background: #001a70; border-color: #001a70; }
+
+  .fund-sec-agency { border-left: 4px solid #0f5c6e; }
+  .fund-sec-agency .fund-excel-head { background: #e4f3f6; border-bottom-color: #b8dce3; }
+  .fund-sec-agency .fund-excel-head .card-title { color: #0b4452; }
+  .fund-sec-agency .fund-excel-head .card-sub { color: #3a626c; }
+  .fund-sec-agency .fund-excel-head .badge { background: #0f5c6e; color: #ffffff; border-color: #0f5c6e; }
+  .fund-sec-agency .fund-linear-form { background: #f5fbfc; }
+  .fund-sec-agency .fund-linear-act .btn-primary { background: #0f5c6e; border-color: #0f5c6e; }
+  .fund-sec-agency .fund-linear-act .btn-primary:hover { background: #0b4452; border-color: #0b4452; }
   .fund-linear-form { padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
   .fl-line-1 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
   .fl-line-1.cols-3 { grid-template-columns: minmax(260px, 2fr) minmax(130px, 1fr) minmax(170px, 1.1fr); }
@@ -2036,10 +2068,16 @@ import {
     "Allocated to Rep": "Distribué au Délégué",
     "Transferred to Supervisor": "Transféré au Superviseur",
     "Managers / Supervisors (Own Activity)": "Managers / Superviseurs (Activités Propres)",
-    "+ Submit Own Activity": "+ Soumettre Mon Activité"
+    "+ Submit Own Activity": "+ Soumettre Mon Activité",
+    "Account / Fund Received": "Compte / Fonds Reçu",
+    "Distributed / Used": "Distribué / Utilisé",
+    "My Fund Balance Summary": "Résumé de Mon Solde de Fonds",
+    "Agency / Reporting Supervisor": "Agence / Superviseur Rattaché",
+    "Own Activity": "Activité Propre"
   };
 
   const FR_PATTERNS = [
+    [/^My Fund Summary — HO Custodian & Agency Funds \((\d+)\)$/, "Mon Résumé de Fonds — Dépositaire HO & Agence ($1)"],
     [/^Distribution & Own Activity under (.+) \(Own Pool \+ (\d+) reps\)$/, "Distribution & Activités Propres sous $1 (Fonds Propre + $2 délégués)"],
     [/^FUND ALLOCATIONS & TRANSFERS \((\d+)\)$/, "ALLOCATIONS & TRANSFERTS DE FONDS ($1)"],
     [/ — Own Pool$/, " — Fonds Propre"],
@@ -5596,6 +5634,74 @@ import {
       .reduce((s, d) => s + Number(d.amount || 0), 0);
     const cumDis = cumAllocDis + cumDirectDist;
     return { received, disbursed, remaining: cumRec - cumDis };
+  }
+
+  function leaderAgencyPoolStatsForMonth(mgrId, ownCustodianAgencyIdsSet, monthYm) {
+    const isAll = !monthYm || monthYm === "all";
+    const isDirectHoSpendAlloc = a => Boolean(a && ownCustodianAgencyIdsSet && ownCustodianAgencyIdsSet.has(a.agencyId) && /^Direct HO Custodian spend/i.test(String(a.note || "")));
+    const inSelectedMonth = it => isAll || fundEntryMonth(it) === monthYm;
+    const upToSelectedMonth = it => isAll || fundEntryMonth(it) <= monthYm;
+    const actInSelectedMonth = a => isAll || String(a.date || "").slice(0, 7) === monthYm;
+    const actUpToSelectedMonth = a => isAll || String(a.date || "").slice(0, 7) <= monthYm;
+
+    const allInflows = (state.allocations || []).filter(a => a.managerId === mgrId && !isDirectHoSpendAlloc(a));
+    const monthInflows = allInflows.filter(inSelectedMonth);
+    const cumInflows = allInflows.filter(upToSelectedMonth);
+    const received = monthInflows.reduce((s, a) => s + Number(a.amount || 0), 0);
+    const cumReceived = cumInflows.reduce((s, a) => s + Number(a.amount || 0), 0);
+
+    const getSenderLabel = a => a.fromManagerId
+      ? (getManager(a.fromManagerId)?.name || "Supervisor")
+      : (a.agencyName || getAgency(a.agencyId)?.name || "Micro Labs HO");
+    const senderPool = monthInflows.length ? monthInflows : cumInflows;
+    const senders = [...new Set(senderPool.map(getSenderLabel).filter(Boolean))];
+
+    const isLegacySelfXfer = a => Boolean(ownCustodianAgencyIdsSet && ownCustodianAgencyIdsSet.has(a.agencyId));
+    const legacySelfXfer = monthInflows.filter(isLegacySelfXfer).reduce((s, a) => s + Number(a.amount || 0), 0);
+    const cumLegacySelfXfer = cumInflows.filter(isLegacySelfXfer).reduce((s, a) => s + Number(a.amount || 0), 0);
+
+    const allDistToReps = (state.distributions || []).filter(d => d.managerId === mgrId);
+    const monthDistToReps = allDistToReps.filter(inSelectedMonth);
+    const distToReps = monthDistToReps.reduce((s, d) => s + Number(d.amount || 0), 0);
+    const cumDistToReps = allDistToReps.filter(upToSelectedMonth).reduce((s, d) => s + Number(d.amount || 0), 0);
+
+    const allXferToMgrs = (state.allocations || []).filter(a => a.fromManagerId === mgrId);
+    const monthXferToMgrs = allXferToMgrs.filter(inSelectedMonth);
+    const xferToMgrs = monthXferToMgrs.reduce((s, a) => s + Number(a.amount || 0), 0);
+    const cumXferToMgrs = allXferToMgrs.filter(upToSelectedMonth).reduce((s, a) => s + Number(a.amount || 0), 0);
+
+    const directHoAllocs = (state.allocations || []).filter(a => a.managerId === mgrId && isDirectHoSpendAlloc(a));
+    const directHoSpendInMonth = directHoAllocs.filter(inSelectedMonth).reduce((s, a) => s + Number(a.amount || 0), 0);
+    const cumDirectHoSpend = directHoAllocs.filter(upToSelectedMonth).reduce((s, a) => s + Number(a.amount || 0), 0);
+
+    const allOwnActs = (state.activities || []).filter(a => a.repId === `mgr:${mgrId}` && a.status !== "draft" && a.status !== "rejected");
+    const ownActsInMonthSum = allOwnActs.filter(actInSelectedMonth).reduce((s, a) => s + Number(a.amount || 0), 0);
+    const cumOwnActsSum = allOwnActs.filter(actUpToSelectedMonth).reduce((s, a) => s + Number(a.amount || 0), 0);
+    const ownSpendFromAgency = Math.max(0, ownActsInMonthSum - directHoSpendInMonth);
+    const cumOwnSpendFromAgency = Math.max(0, cumOwnActsSum - cumDirectHoSpend);
+
+    const recipientTotals = {};
+    monthXferToMgrs.forEach(a => {
+      const nm = getManager(a.managerId)?.name || a.managerId;
+      recipientTotals[nm] = (recipientTotals[nm] || 0) + Number(a.amount || 0);
+    });
+    monthDistToReps.forEach(d => {
+      const nm = getRep(d.repId)?.name || d.repId;
+      recipientTotals[nm] = (recipientTotals[nm] || 0) + Number(d.amount || 0);
+    });
+    if (ownSpendFromAgency > 0) {
+      recipientTotals["Own Activity"] = (recipientTotals["Own Activity"] || 0) + ownSpendFromAgency;
+    }
+
+    return {
+      received,
+      distributed: distToReps + xferToMgrs + ownSpendFromAgency,
+      remaining: cumReceived - cumDistToReps - cumXferToMgrs - cumOwnSpendFromAgency,
+      senders,
+      recipientEntries: Object.entries(recipientTotals),
+      legacySelfXfer,
+      cumLegacySelfXfer
+    };
   }
 
   function exportAgencyFlowCsv() {
@@ -9629,25 +9735,61 @@ import {
     const agRowsHtml = visibleAgencies.map(ag => {
       const st = agencyStatsForMonth(ag.id, ui.fundMonth);
       agTotRec += st.received; agTotDis += st.disbursed; agTotRem += st.remaining;
-      const toSups = [...new Set((state.allocations || [])
+      const agRecipTotals = {};
+      (state.allocations || [])
         .filter(a => a.agencyId === ag.id && (ui.fundMonth === "all" || fundEntryMonth(a) === ui.fundMonth))
-        .map(a => getManager(a.managerId)?.name).filter(Boolean))];
-      const toDirectReps = [...new Set((state.distributions || [])
+        .forEach(a => {
+          const isDirectSpend = /^Direct HO Custodian spend/i.test(String(a.note || ""));
+          const baseNm = getManager(a.managerId)?.name || a.managerId || "Manager";
+          const nm = isDirectSpend ? `${baseNm} (Own Activity)` : baseNm;
+          agRecipTotals[nm] = (agRecipTotals[nm] || 0) + Number(a.amount || 0);
+        });
+      (state.distributions || [])
         .filter(d => d.agencyId === ag.id && !d.managerId && (ui.fundMonth === "all" || fundEntryMonth(d) === ui.fundMonth))
-        .map(d => {
-          const rn = getRep(d.repId)?.name;
-          return rn ? `${rn} (Own Activity)` : "";
-        }).filter(Boolean))];
-      const toRecipients = [...new Set([...toSups, ...toDirectReps])];
+        .forEach(d => {
+          const rn = getRep(d.repId)?.name || d.repId || "Rep";
+          const nm = `${rn} (Own Activity)`;
+          agRecipTotals[nm] = (agRecipTotals[nm] || 0) + Number(d.amount || 0);
+        });
+      const agRecipEntries = Object.entries(agRecipTotals);
       const empBadge = formatAgencyCustodianBadge(ag);
       return `<tr>
         <td class="small fw-600" style="color:var(--primary-text);">MICRO LABS HO FUNDS</td>
         <td><strong>${escHtml(ag.name)}</strong>${empBadge ? `<div class="small" style="color:var(--primary);">${escHtml(empBadge)}</div>` : ""}</td>
         <td class="text-right num fw-600">${fmtMoney(st.received, defaultCurCid)}</td>
-        <td class="text-right num">${fmtMoney(st.disbursed, defaultCurCid)}${toRecipients.length ? `<div class="small muted">→ ${escHtml(toRecipients.join(", "))}</div>` : ""}</td>
+        <td class="text-right num">${fmtMoney(st.disbursed, defaultCurCid)}${agRecipEntries.length ? `<div class="small muted">→ ${agRecipEntries.map(([nm, amt]) => `${escHtml(nm)}: ${fmtMoney(amt, defaultCurCid)}`).join(" · ")}</div>` : ""}</td>
         <td class="text-right num fw-700" style="color:${st.remaining < 0 ? "var(--rose)" : "var(--primary)"};">${fmtMoney(st.remaining, defaultCurCid)}</td>
       </tr>`;
     }).join("");
+
+    const selfMgrForSummary = !isAdmin
+      ? (ui.role === "manager" ? getManager(ui.actorId) : (ui.role === "reporting_manager" ? rmLinkedMgr : null))
+      : null;
+    let leaderPoolRowHtml = "";
+    if (selfMgrForSummary) {
+      const leaderCurCid = selfMgrForSummary.countryId || defaultCurCid;
+      const leaderPoolSt = leaderAgencyPoolStatsForMonth(selfMgrForSummary.id, myCustodianAgencyIds, ui.fundMonth);
+      agTotRec += leaderPoolSt.received - leaderPoolSt.legacySelfXfer;
+      agTotDis += leaderPoolSt.distributed - leaderPoolSt.legacySelfXfer;
+      agTotRem += leaderPoolSt.remaining;
+      const senderTxt = leaderPoolSt.senders.length ? leaderPoolSt.senders.join(", ") : "Agency / Reporting Supervisor";
+      const subMeta = [selfMgrForSummary.empId || "", selfMgrForSummary.designation || ""].filter(Boolean).join(" · ");
+      leaderPoolRowHtml = `<tr>
+        <td class="small fw-600" style="color:var(--primary-text);">${escHtml(senderTxt)}</td>
+        <td><strong>${escHtml(selfMgrForSummary.name)} Promo A/C Funds received from Agency</strong>${subMeta ? `<div class="small" style="color:var(--primary);">${escHtml(subMeta)}</div>` : ""}</td>
+        <td class="text-right num fw-600">${fmtMoney(leaderPoolSt.received, leaderCurCid)}</td>
+        <td class="text-right num">${fmtMoney(leaderPoolSt.distributed, leaderCurCid)}${leaderPoolSt.recipientEntries.length ? `<div class="small muted">→ ${leaderPoolSt.recipientEntries.map(([nm, amt]) => `${escHtml(nm)}: ${fmtMoney(amt, leaderCurCid)}`).join(" · ")}</div>` : ""}</td>
+        <td class="text-right num fw-700" style="color:${leaderPoolSt.remaining < 0 ? "var(--rose)" : "var(--primary)"};">${fmtMoney(leaderPoolSt.remaining, leaderCurCid)}</td>
+      </tr>`;
+    }
+    const summaryRowCount = visibleAgencies.length + (selfMgrForSummary ? 1 : 0);
+    const summaryCardTitle = isAdmin
+      ? `Micro Labs HO Funds → Custodian Balances (${visibleAgencies.length})`
+      : (isEmployeeCustodian && selfMgrForSummary)
+        ? `My Fund Summary — HO Custodian & Agency Funds (${summaryRowCount})`
+        : isEmployeeCustodian
+          ? `My HO Custodian Fund Balance (${visibleAgencies.length})`
+          : "My Fund Balance Summary";
 
     const allocAgencyOptions = isAdmin
       ? `${agencyOptions}<option value="direct">Direct / MICRO LABS HO FUNDS (No Agency Pool)</option>`
@@ -9799,11 +9941,11 @@ import {
         <button type="button" class="btn btn-secondary btn-sm" id="btnResetFundFilters" style="align-self:flex-end;">Reset Filters</button>
       </div>
 
-      ${(isAdmin || isEmployeeCustodian) ? `
+      ${(isAdmin || isEmployeeCustodian || Boolean(selfMgrForSummary)) ? `
       <div class="card mb-16">
         <div class="card-header">
           <div class="flex-center" style="flex-wrap:wrap; gap:8px;">
-            <h2 class="card-title">${isAdmin ? `Micro Labs HO Funds → Custodian Balances (${visibleAgencies.length})` : `My HO Custodian Fund Balance (${visibleAgencies.length})`}</h2>
+            <h2 class="card-title">${summaryCardTitle}</h2>
             <span class="badge ${ui.fundMonth === "all" ? "badge-slate" : "badge-teal"}">${escHtml(monthBadgeText)}</span>
           </div>
           ${isAdmin ? `<button type="button" class="btn btn-secondary btn-sm" id="btnExportAgencyCsv">Export Agency Flow CSV</button>` : ""}
@@ -9813,20 +9955,20 @@ import {
             <thead>
               <tr>
                 <th>Funds Send From</th>
-                <th>Funds Received From HO</th>
-                <th class="text-right">Received from HO</th>
-                <th class="text-right">${isAdmin ? "Redistributed to Reporting Supervisor" : "Redistributed / Transferred"}</th>
+                <th>${isAdmin ? "Funds Received From HO" : "Account / Fund Received"}</th>
+                <th class="text-right">${isAdmin ? "Received from HO" : "Funds Received"}</th>
+                <th class="text-right">${isAdmin ? "Redistributed to Reporting Supervisor" : "Distributed / Used"}</th>
                 <th class="text-right">${balColTitle}</th>
               </tr>
             </thead>
             <tbody>
-              ${agRowsHtml}
-              <tr style="background:var(--surface-2); font-weight:700;">
+              ${agRowsHtml}${leaderPoolRowHtml}
+              ${(isAdmin || summaryRowCount > 1) ? `<tr style="background:var(--surface-2); font-weight:700;">
                 <td colspan="2">TOTAL</td>
                 <td class="text-right num">${fmtMoney(agTotRec, defaultCurCid)}</td>
                 <td class="text-right num">${fmtMoney(agTotDis, defaultCurCid)}</td>
                 <td class="text-right num" style="color:${agTotRem < 0 ? "var(--rose)" : "var(--primary)"};">${fmtMoney(agTotRem, defaultCurCid)}</td>
-              </tr>
+              </tr>` : ""}
             </tbody>
           </table>
         </div>
@@ -9835,7 +9977,7 @@ import {
       ${(isAdmin || isEmployeeCustodian || showDistCard) ? `
       <div class="card fund-excel-card">
         ${isAdmin ? `
-        <div class="fund-excel-section">
+        <div class="fund-excel-section fund-sec-hq">
           <div class="fund-excel-head">
             <div class="fund-excel-head-text">
               <h2 class="card-title">1. Micro Labs HO Funds → Funds Received From HO</h2>
@@ -9879,7 +10021,7 @@ import {
           </form>
         </div>
 
-        <div class="fund-excel-section">
+        <div class="fund-excel-section fund-sec-ho">
           <div class="fund-excel-head">
             <div class="fund-excel-head-text">
               <h2 class="card-title">2. Funds Redistribute To: Reporting Supervisor</h2>
@@ -9926,7 +10068,7 @@ import {
             <div class="amt-words-bar" id="allocAmtWords"></div>
           </form>
         </div>` : (isEmployeeCustodian ? `
-        <div class="fund-excel-section">
+        <div class="fund-excel-section fund-sec-ho">
           <div class="fund-excel-head">
             <div class="fund-excel-head-text">
               <h2 class="card-title">Redistribute My HO Custodian Funds (To Reporting Supervisors)</h2>
@@ -9975,7 +10117,7 @@ import {
         </div>` : "")}
 
         ${showDistCard ? `
-        <div class="fund-excel-section">
+        <div class="fund-excel-section fund-sec-agency">
           <div class="fund-excel-head">
             <div class="fund-excel-head-text">
               <h2 class="card-title" style="font-weight:800;">${isAdmin ? "3. " : ""}Funds Received from Agency Redistribute To: Reporting Supervisor / Rep</h2>
