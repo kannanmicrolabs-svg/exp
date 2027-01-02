@@ -408,6 +408,25 @@
   tbody tr:hover { background: #f7f9fc; }
   tr.clickable { cursor: pointer; }
   tr.clickable:hover { background: #eef3fc; }
+  tr.table-total-row td {
+    background: #edf2fa !important;
+    border-top: 2px solid #9db4dc;
+    font-weight: 700;
+    color: var(--text);
+  }
+  tr.stmt-subtotal-row td {
+    background: #eef4ff !important;
+    border-top: 1px solid #c5d4ea;
+    border-bottom: 1px solid #c5d4ea;
+    font-weight: 700;
+    color: #002654;
+  }
+  tr.stmt-closing-row td {
+    background: #e8eeff !important;
+    border-top: 2px solid #002395;
+    font-weight: 800;
+    color: #002395;
+  }
   .text-right { text-align: right; }
   .text-center { text-align: center; }
 
@@ -1080,13 +1099,13 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
 import {
-  getFirestore, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, getDocs, onSnapshot, writeBatch
+  getFirestore, doc, collection, getDoc, setDoc, updateDoc, deleteDoc, getDocs, onSnapshot, writeBatch, query, where
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
 import {
   getStorage, ref as storageRef, uploadString, getDownloadURL
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
 import {
-  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged
+  getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
 
 (() => {
@@ -2073,10 +2092,31 @@ import {
     "Distributed / Used": "Distribué / Utilisé",
     "My Fund Balance Summary": "Résumé de Mon Solde de Fonds",
     "Agency / Reporting Supervisor": "Agence / Superviseur Rattaché",
-    "Own Activity": "Activité Propre"
+    "Own Activity": "Activité Propre",
+    "Net of internal transfers": "Net des transferts internes",
+    "TOTAL (Retained Own Pool)": "TOTAL (Fonds Propre Conservé)",
+    "Fund Given (Net)": "Fonds Alloué (Net)",
+    "Dist. to Reps": "Dist. aux Délégués",
+    "From Account": "Compte Source",
+    "Inflow — Micro Labs HO": "Entrée — Micro Labs HO",
+    "Inflow — Agency": "Entrée — Agence",
+    "TOTAL FUNDS RECEIVED": "TOTAL FONDS REÇUS",
+    "Combined Inflows (HO + Agency)": "Entrées Combinées (HO + Agence)",
+    "Total Inflows": "Total des Entrées",
+    "Less: Sent to Reporting Supervisors": "Moins : Envoyé aux Superviseurs",
+    "Less: Sent to Medical Reps": "Moins : Envoyé aux Délégués",
+    "CLOSING AVAILABLE BALANCE": "SOLDE DISPONIBLE DE CLÔTURE",
+    "One single unified balance used across Funds, Submit Activity & Team Hub": "Un seul solde unifié utilisé dans Fonds, Soumettre Activité & Espace Équipe",
+    "One single balance (HO + Agency combined) — transfer to any reporting supervisor or rep": "Un seul solde (HO + Agence combinés) — transférez vers tout superviseur ou délégué",
+    "Transfer from your available balance to your reporting supervisors or reporting reps": "Transférez depuis votre solde disponible vers vos superviseurs ou délégués",
+    "Redistribute Funds To: Reporting Supervisor / Rep": "Redistribuer les Fonds Vers : Superviseur / Délégué"
   };
 
   const FR_PATTERNS = [
+    [/^(.+) Promo A\/C — Combined Fund Statement$/, "$1 — Compte Promo (Relevé Combiné)"],
+    [/^Less: (.+) Own CRM Activities$/, "Moins : Activités CRM Propres de $1"],
+    [/^Balance: (.+)$/, "Solde : $1"],
+    [/^(.+) — Combined Promo A\/C$/, "$1 — Compte Promo Combiné"],
     [/^My Fund Summary — HO Custodian & Agency Funds \((\d+)\)$/, "Mon Résumé de Fonds — Dépositaire HO & Agence ($1)"],
     [/^Distribution & Own Activity under (.+) \(Own Pool \+ (\d+) reps\)$/, "Distribution & Activités Propres sous $1 (Fonds Propre + $2 délégués)"],
     [/^FUND ALLOCATIONS & TRANSFERS \((\d+)\)$/, "ALLOCATIONS & TRANSFERTS DE FONDS ($1)"],
@@ -2374,6 +2414,273 @@ import {
       secondaryAuth = getAuth(secondaryApp);
     }
     return secondaryAuth;
+  }
+
+  // ==================== FIREBASE AUTH & SECURITY ISOLATION HELPERS ====================
+  const INTERNAL_AUTH_DOMAIN = "mlcrm.local";
+  const ADMIN_RECOVERY_ROOT = "kannan.microlabs@gmail.com";
+  let authInitialized = false;
+  let fbUserDoc = null;
+  let adminLoginsSynced = false;
+  let confidentialPrices = { pricesById: {}, pricesByName: {} };
+  let lockedBeforeSignIn = false;
+  let signInInProgress = false;
+  let lastSyncedUid = null;
+  let authInitWaiters = [];
+
+  function resolveAuthInitialized() {
+    authInitialized = true;
+    const list = authInitWaiters.splice(0);
+    list.forEach(fn => { try { fn(); } catch (e) { /* ignore */ } });
+  }
+
+  function waitForAuthInit(timeoutMs = 3000) {
+    if (authInitialized || !auth) return Promise.resolve();
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      authInitWaiters.push(finish);
+      setTimeout(finish, timeoutMs);
+    });
+  }
+
+  function isSecureAuthMode() {
+    return Boolean(state?.securityMode === "firebase_auth_v1" || fbUserDoc || lockedBeforeSignIn);
+  }
+
+  function buildInternalAuthEmail(loginKey, version = 1) {
+    const slug = String(loginKey || "").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "_") || "user";
+    const v = Math.max(1, Number(version) || 1);
+    return `${slug}.v${v}@${INTERNAL_AUTH_DOMAIN}`;
+  }
+
+  async function createVersionedFirebaseUser(loginKey, password, startVersion = 1) {
+    const sAuth = getSecondaryAuth();
+    if (!sAuth) throw new Error("Firebase Authentication is not initialized.");
+    let ver = Math.max(1, Number(startVersion) || 1);
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const authEmail = buildInternalAuthEmail(loginKey, ver);
+      try {
+        const cred = await createUserWithEmailAndPassword(sAuth, authEmail, password);
+        const uid = cred.user.uid;
+        try { await signOut(sAuth); } catch (soErr) { /* ignore */ }
+        return { uid, authEmail, authVersion: ver };
+      } catch (err) {
+        if (err?.code === "auth/email-already-in-use") {
+          ver += 1;
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw new Error("Could not allocate a unique Firebase Auth slot for this Login ID.");
+  }
+
+  function sanitizeLoginMeta(entry, fallbackKey = "") {
+    if (!entry || typeof entry !== "object") return null;
+    const out = {
+      loginId: String(entry.loginId || fallbackKey),
+      role: String(entry.role || "rep"),
+      actorId: (entry.role === "admin" || entry.role === "finance") ? null : (entry.actorId || null),
+      active: entry.active !== false,
+      mustChangePassword: Boolean(entry.mustChangePassword),
+      updatedAt: String(entry.updatedAt || new Date().toISOString().slice(0, 10))
+    };
+    if (entry.fbUid) out.fbUid = String(entry.fbUid);
+    if (entry.authEmail) out.authEmail = String(entry.authEmail);
+    if (entry.authVersion != null) out.authVersion = Number(entry.authVersion) || 1;
+    if (entry.pwdVersion != null) out.pwdVersion = Number(entry.pwdVersion) || 1;
+    return out;
+  }
+
+  async function syncUserAuthDocs({ loginKey, loginId, role, actorId, active = true, mustChangePassword = false, uid, authEmail, authVersion = 1 }) {
+    if (!db || !uid || !loginKey) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const normKey = String(loginKey).trim().toLowerCase();
+    const cleanActor = (role === "admin" || role === "finance") ? null : (actorId || null);
+    await setDoc(doc(db, "users", uid), {
+      uid,
+      loginKey: normKey,
+      loginId: String(loginId || normKey),
+      role: String(role || "rep"),
+      actorId: cleanActor,
+      active: active !== false,
+      mustChangePassword: Boolean(mustChangePassword),
+      authEmail: String(authEmail || ""),
+      authVersion: Number(authVersion) || 1,
+      updatedAt: today
+    });
+    await setDoc(doc(db, "authLookup", normKey), {
+      loginKey: normKey,
+      loginId: String(loginId || normKey),
+      authEmail: String(authEmail || ""),
+      active: active !== false,
+      updatedAt: today
+    });
+  }
+
+  function buildConfidentialPricingPayload() {
+    const pricesById = {};
+    const pricesByName = {};
+    (state.products || []).forEach(p => {
+      if (!p) return;
+      const raw = p.unitPriceEur;
+      if (raw !== "" && raw !== null && raw !== undefined && Number.isFinite(Number(raw))) {
+        const num = Number(raw);
+        if (p.id) pricesById[String(p.id)] = num;
+        const nm = String(p.name || "").trim().toLowerCase();
+        if (nm) pricesByName[nm] = num;
+      }
+    });
+    return { pricesById, pricesByName, updatedAt: new Date().toISOString().slice(0, 10) };
+  }
+
+  function mergeConfidentialPricesIntoProducts() {
+    if (!Array.isArray(state.products) || !state.products.length) return;
+    const byId = confidentialPrices?.pricesById || {};
+    const byName = confidentialPrices?.pricesByName || {};
+    state.products = state.products.map(p => {
+      if (!p) return p;
+      const nm = String(p.name || "").trim().toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(byId, String(p.id))) {
+        return { ...p, unitPriceEur: byId[String(p.id)] };
+      }
+      if (nm && Object.prototype.hasOwnProperty.call(byName, nm)) {
+        return { ...p, unitPriceEur: byName[nm] };
+      }
+      return p;
+    });
+  }
+
+  function getFirestoreRulesText() {
+    return `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() { return request.auth != null; }
+    function userDocPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function userDocExists() { return isSignedIn() && exists(userDocPath()); }
+    function userDoc() { return get(userDocPath()).data; }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'kannan.microlabs@gmail.com' ||
+        (userDocExists() && userDoc().active != false && userDoc().role == 'admin')
+      );
+    }
+
+    function isActiveUser() {
+      return isAdmin() || (isSignedIn() && userDocExists() && userDoc().active != false);
+    }
+
+    function myRole() { return isAdmin() ? 'admin' : userDoc().role; }
+    function myActorId() { return userDocExists() ? userDoc().actorId : ''; }
+    function myLoginKey() { return userDocExists() ? userDoc().loginKey : ''; }
+    function isFinance() { return isActiveUser() && myRole() == 'finance'; }
+    function isManagerOrRm() { return isActiveUser() && (myRole() == 'manager' || myRole() == 'reporting_manager'); }
+    function isRep() { return isActiveUser() && myRole() == 'rep'; }
+    function isLeadershipOrFinance() { return isAdmin() || isFinance() || isManagerOrRm(); }
+
+    match /authLookup/{loginKey} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        resource.data.active != false &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChangePassword', 'updatedAt']) &&
+        request.resource.data.mustChangePassword == false
+      );
+    }
+
+    match /config/org {
+      allow read: if isActiveUser();
+      allow write: if isAdmin();
+    }
+
+    match /config/confidentialPricing {
+      allow read: if isLeadershipOrFinance();
+      allow write: if isAdmin();
+    }
+
+    match /config/adminLogins {
+      allow read, write: if isAdmin();
+    }
+
+    match /doctorChunks/{chunkId} {
+      allow read: if isActiveUser();
+      allow write: if isAdmin();
+    }
+
+    match /hospitalChunks/{chunkId} {
+      allow read: if isActiveUser();
+      allow write: if isAdmin();
+    }
+
+    match /profiles/{loginKey} {
+      allow get: if isActiveUser() && (loginKey == myLoginKey() || isLeadershipOrFinance());
+      allow list: if isLeadershipOrFinance();
+      allow write: if isAdmin() || (isActiveUser() && loginKey == myLoginKey());
+    }
+
+    match /agencyReceipts/{docId} {
+      allow read: if isLeadershipOrFinance();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || isManagerOrRm();
+    }
+
+    match /allocations/{docId} {
+      allow read: if isLeadershipOrFinance();
+      allow create, update: if isAdmin() || isManagerOrRm();
+      allow delete: if isAdmin();
+    }
+
+    match /distributions/{docId} {
+      allow read: if isLeadershipOrFinance() || (isRep() && resource.data.repId == myActorId());
+      allow create: if isAdmin() || isManagerOrRm();
+      allow update: if isAdmin() || isManagerOrRm() || (
+        isRep() &&
+        resource.data.repId == myActorId() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'ackStatus', 'ackBy', 'ackAt', 'ackRef', 'ackNote', 'ackObservedAmount', 'ackDisputeReason'
+        ])
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /repReports/{docId} {
+      allow read: if isLeadershipOrFinance() || (isRep() && resource.data.repId == myActorId());
+      allow create, update: if isAdmin() || isManagerOrRm() || (isRep() && request.resource.data.repId == myActorId());
+      allow delete: if isAdmin();
+    }
+
+    match /activities/{docId} {
+      allow read: if isLeadershipOrFinance() || (isRep() && resource.data.repId == myActorId());
+      allow create: if isAdmin()
+        || (isManagerOrRm() && request.resource.data.status in ['draft', 'pending'])
+        || (isRep() && request.resource.data.repId == myActorId() && request.resource.data.status in ['draft', 'pending']);
+      allow update: if isAdmin() || isFinance() || isManagerOrRm()
+        || (isRep()
+          && resource.data.repId == myActorId()
+          && resource.data.status == 'draft'
+          && request.resource.data.repId == myActorId()
+          && request.resource.data.status in ['draft', 'pending']);
+      allow delete: if isAdmin() || isManagerOrRm()
+        || (isRep() && resource.data.repId == myActorId() && resource.data.status == 'draft');
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}`;
   }
 
   function randomHex(byteCount = 16) {
@@ -3027,7 +3334,37 @@ import {
     return seed;
   }
   function saveState(s = state) {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch (e) {
+    try {
+      const stripDataUrl = v => (typeof v === "string" && v.startsWith("data:") && v.length > 2000) ? "" : v;
+      const stripFiles = arr => Array.isArray(arr) ? arr.map(f => (f && typeof f === "object" ? { ...f, url: stripDataUrl(f.url) } : f)) : [];
+      const lite = {
+        ...s,
+        products: (typeof canSeeProductValues === "function" && !canSeeProductValues())
+          ? (s.products || []).map(p => ({ id: p.id, name: p.name }))
+          : (s.products || []),
+        appLogins: s.securityMode === "firebase_auth_v1" ? {} : (s.appLogins || {}),
+        activities: (s.activities || []).map(a => ({
+          ...a,
+          billPhoto: stripDataUrl(a.billPhoto),
+          activityPhoto: stripDataUrl(a.activityPhoto),
+          billFiles: stripFiles(a.billFiles),
+          activityFiles: stripFiles(a.activityFiles)
+        })),
+        agencyReceipts: (s.agencyReceipts || []).map(r => ({
+          ...r,
+          proofFile: r.proofFile && typeof r.proofFile === "object" ? { ...r.proofFile, url: stripDataUrl(r.proofFile.url) } : r.proofFile
+        })),
+        allocations: (s.allocations || []).map(r => ({
+          ...r,
+          proofFile: r.proofFile && typeof r.proofFile === "object" ? { ...r.proofFile, url: stripDataUrl(r.proofFile.url) } : r.proofFile
+        })),
+        distributions: (s.distributions || []).map(r => ({
+          ...r,
+          proofFile: r.proofFile && typeof r.proofFile === "object" ? { ...r.proofFile, url: stripDataUrl(r.proofFile.url) } : r.proofFile
+        }))
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lite));
+    } catch (e) {
       toast("Local cache full — synced data remains safe in Firebase.", "warn");
     }
   }
@@ -3163,6 +3500,7 @@ import {
   }
 
   function getOrgPayload(s = state) {
+    const secured = s.securityMode === "firebase_auth_v1";
     return {
       countries: s.countries,
       teams: s.teams,
@@ -3173,14 +3511,17 @@ import {
       activityCodes: (s.activityCodes && typeof s.activityCodes === "object") ? s.activityCodes : {},
       stakeholderTypes: (Array.isArray(s.stakeholderTypes) && s.stakeholderTypes.length) ? s.stakeholderTypes : [...DEFAULT_STAKEHOLDER_TYPES],
       specialties: Array.isArray(s.specialties) ? s.specialties : [],
-      products: Array.isArray(s.products) ? s.products : [],
+      products: secured
+        ? (Array.isArray(s.products) ? s.products.map(p => ({ id: p.id, name: p.name })) : [])
+        : (Array.isArray(s.products) ? s.products : []),
       doctorMasterVersion: Number(s.doctorMasterVersion) || 1,
       hospitalMasterVersion: Number(s.hospitalMasterVersion) || 1,
       userRoles: s.userRoles || {},
-      appLogins: s.appLogins || {},
+      appLogins: secured ? {} : (s.appLogins || {}),
       reportingManagers: Array.isArray(s.reportingManagers) ? s.reportingManagers : [],
       adminRecoveryEmail: String(s.adminRecoveryEmail || "").trim().toLowerCase(),
       requireAuth: Boolean(s.requireAuth),
+      securityMode: String(s.securityMode || ""),
       emailjs: s.emailjs || { enabled: false, serviceId: "", templateId: "", publicKey: "", autoSendOnSubmit: true }
     };
   }
@@ -3230,11 +3571,17 @@ import {
     }
     if (Array.isArray(d.stakeholderTypes) && d.stakeholderTypes.length) state.stakeholderTypes = d.stakeholderTypes;
     if (Array.isArray(d.specialties)) state.specialties = d.specialties;
-    if (Array.isArray(d.products)) state.products = d.products;
+    if (Array.isArray(d.products)) {
+      state.products = d.products;
+      if (canSeeProductValues()) mergeConfidentialPricesIntoProducts();
+    }
     if (d.doctorMasterVersion != null) state.doctorMasterVersion = Number(d.doctorMasterVersion) || 1;
     if (d.hospitalMasterVersion != null) state.hospitalMasterVersion = Number(d.hospitalMasterVersion) || 1;
+    if (typeof d.securityMode === "string") state.securityMode = d.securityMode;
     if (d.userRoles && typeof d.userRoles === "object") state.userRoles = d.userRoles;
-    if (d.appLogins && typeof d.appLogins === "object") state.appLogins = d.appLogins;
+    if (!adminLoginsSynced && d.appLogins && typeof d.appLogins === "object" && Object.keys(d.appLogins).length > 0) {
+      state.appLogins = d.appLogins;
+    }
     if (Array.isArray(d.reportingManagers)) state.reportingManagers = d.reportingManagers;
     if (typeof d.adminRecoveryEmail === "string") state.adminRecoveryEmail = d.adminRecoveryEmail.trim().toLowerCase();
     if (typeof d.requireAuth === "boolean") state.requireAuth = d.requireAuth;
@@ -3254,7 +3601,11 @@ import {
 
   function attachRealtimeListeners() {
     clearRealtimeListeners();
-    const onErr = err => setCloudError(err);
+    const onErr = err => {
+      const msg = String(err?.code || err?.message || err).toLowerCase();
+      if (msg.includes("permission-denied") && lockedBeforeSignIn) return;
+      setCloudError(err);
+    };
 
     unsubs.push(onSnapshot(doc(db, "config", "org"), snap => {
       if (!snap.exists()) return;
@@ -3264,8 +3615,16 @@ import {
       safeCloudRender();
     }, onErr));
 
-    const bindCol = (colName, stateKey, sortFn) => {
-      unsubs.push(onSnapshot(collection(db, colName), snap => {
+    const sess = getActiveSession();
+    const rRole = sess?.role || null;
+    const rActor = sess?.actorId || null;
+    const rKey = sess?.key || null;
+    const isRepScoped = Boolean(rRole === "rep" && rActor);
+    const isLeadershipOrFin = Boolean(!sess && !lockedBeforeSignIn) || ["admin", "finance", "reporting_manager", "manager"].includes(rRole);
+    const byDateDesc = (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || ""));
+
+    const bindQuery = (qRef, stateKey, sortFn) => {
+      unsubs.push(onSnapshot(qRef, snap => {
         const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         if (sortFn) items.sort(sortFn);
         state[stateKey] = items;
@@ -3276,21 +3635,93 @@ import {
       }, onErr));
     };
 
-    const byDateDesc = (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || ""));
-    bindCol("agencyReceipts", "agencyReceipts", byDateDesc);
-    bindCol("allocations", "allocations", byDateDesc);
-    bindCol("distributions", "distributions", byDateDesc);
-    bindCol("repReports", "repReports", byDateDesc);
-    bindCol("activities", "activities", byDateDesc);
-    unsubs.push(onSnapshot(collection(db, "profiles"), snap => {
-      const map = {};
-      snap.docs.forEach(d => { map[d.id] = { id: d.id, ...d.data() }; });
-      state.profiles = map;
-      saveState();
-      cloudStatus = "live"; cloudError = "";
-      updateCloudBadge();
-      safeCloudRender();
-    }, onErr));
+    // Admin login directory & live per-user status (never stores plaintext or hashes)
+    if (rRole === "admin") {
+      unsubs.push(onSnapshot(doc(db, "config", "adminLogins"), snap => {
+        if (snap.exists() && snap.data()?.entries && typeof snap.data().entries === "object") {
+          const next = { ...snap.data().entries };
+          // Keep any local legacy hashes if not migrated yet
+          Object.entries(state.appLogins || {}).forEach(([k, old]) => {
+            if (!next[k] && old && old.hash) next[k] = old;
+          });
+          state.appLogins = next;
+          adminLoginsSynced = true;
+          cloudStatus = "live"; cloudError = "";
+          updateCloudBadge();
+          safeCloudRender();
+        }
+      }, () => { /* doc may not exist before migration */ }));
+
+      unsubs.push(onSnapshot(collection(db, "users"), snap => {
+        if (!snap.docs.length) return;
+        if (!state.appLogins) state.appLogins = {};
+        snap.docs.forEach(d => {
+          const u = d.data();
+          if (!u || !u.loginKey) return;
+          const prev = state.appLogins[u.loginKey] || {};
+          if (prev.fbUid && prev.fbUid !== u.uid && u.active === false) return;
+          state.appLogins[u.loginKey] = {
+            ...prev,
+            loginId: u.loginId || prev.loginId || u.loginKey,
+            role: u.role || prev.role || "rep",
+            actorId: (u.role === "admin" || u.role === "finance") ? null : (u.actorId ?? prev.actorId ?? null),
+            active: u.active !== false,
+            mustChangePassword: Boolean(u.mustChangePassword),
+            fbUid: u.uid || prev.fbUid,
+            authEmail: u.authEmail || prev.authEmail,
+            authVersion: Number(u.authVersion) || Number(prev.authVersion) || 1,
+            updatedAt: u.updatedAt || prev.updatedAt || ""
+          };
+        });
+        adminLoginsSynced = true;
+        saveState();
+        safeCloudRender();
+      }, () => { /* ignore pre-migration rules */ }));
+    }
+
+    if (isLeadershipOrFin) {
+      unsubs.push(onSnapshot(doc(db, "config", "confidentialPricing"), snap => {
+        if (snap.exists()) {
+          const d = snap.data() || {};
+          confidentialPrices = {
+            pricesById: d.pricesById && typeof d.pricesById === "object" ? d.pricesById : {},
+            pricesByName: d.pricesByName && typeof d.pricesByName === "object" ? d.pricesByName : {}
+          };
+          mergeConfidentialPricesIntoProducts();
+          saveState();
+          safeCloudRender();
+        }
+      }, () => { /* doc may not exist before migration */ }));
+
+      bindQuery(collection(db, "agencyReceipts"), "agencyReceipts", byDateDesc);
+      bindQuery(collection(db, "allocations"), "allocations", byDateDesc);
+      bindQuery(collection(db, "distributions"), "distributions", byDateDesc);
+      bindQuery(collection(db, "repReports"), "repReports", byDateDesc);
+      bindQuery(collection(db, "activities"), "activities", byDateDesc);
+      unsubs.push(onSnapshot(collection(db, "profiles"), snap => {
+        const map = {};
+        snap.docs.forEach(d => { map[d.id] = { id: d.id, ...d.data() }; });
+        state.profiles = map;
+        saveState();
+        cloudStatus = "live"; cloudError = "";
+        updateCloudBadge();
+        safeCloudRender();
+      }, onErr));
+    } else if (isRepScoped) {
+      state.agencyReceipts = [];
+      state.allocations = [];
+      confidentialPrices = { pricesById: {}, pricesByName: {} };
+      bindQuery(query(collection(db, "distributions"), where("repId", "==", rActor)), "distributions", byDateDesc);
+      bindQuery(query(collection(db, "repReports"), where("repId", "==", rActor)), "repReports", byDateDesc);
+      bindQuery(query(collection(db, "activities"), where("repId", "==", rActor)), "activities", byDateDesc);
+      if (rKey) {
+        unsubs.push(onSnapshot(doc(db, "profiles", rKey), snap => {
+          state.profiles = snap.exists() ? { [rKey]: { id: rKey, ...snap.data() } } : {};
+          saveState();
+          safeCloudRender();
+        }, () => { /* ignore */ }));
+      }
+    }
     // doctorChunks & hospitalChunks are lazy-loaded on demand via one-time getDocs and cached in phone IndexedDB (0 KB on login!)
   }
 
@@ -3308,10 +3739,41 @@ import {
     updateCloudBadge();
     render();
     try {
+      await waitForAuthInit(3000);
+      if (authUser) {
+        let lastTs = 0;
+        try { lastTs = Number(localStorage.getItem(LAST_ACTIVE_KEY) || 0); } catch (e) { /* ignore */ }
+        if (lastTs > 0 && (Date.now() - lastTs) >= IDLE_TIMEOUT_MS) {
+          clearAppSession();
+          fbUserDoc = null;
+          lastSyncedUid = null;
+          idleSignOutNotice = true;
+          try { await signOut(auth); } catch (e) { /* ignore */ }
+          authUser = null;
+        } else {
+          try {
+            const uSnap = await getDoc(doc(db, "users", authUser.uid));
+            if (uSnap.exists()) {
+              fbUserDoc = uSnap.data();
+              if (fbUserDoc.active === false) {
+                fbUserDoc = null;
+                lastSyncedUid = null;
+                try { await signOut(auth); } catch (e) { /* ignore */ }
+                authUser = null;
+                toast("This account is disabled. Contact Admin.", "error");
+              }
+            } else if (String(authUser.email || "").toLowerCase() === ADMIN_RECOVERY_ROOT) {
+              fbUserDoc = { uid: authUser.uid, loginKey: ADMIN_RECOVERY_ROOT, loginId: authUser.email, role: "admin", actorId: null, active: true, mustChangePassword: false };
+            }
+          } catch (uErr) { /* rules or pre-migration */ }
+        }
+      }
+
       const orgSnap = await Promise.race([
         getDoc(doc(db, "config", "org")),
         new Promise((_, rej) => setTimeout(() => rej(new Error("Connection timed out — check your internet connection.")), 10000))
       ]);
+      lockedBeforeSignIn = false;
       if (orgSnap.exists()) {
         applyOrgDocData(orgSnap.data());
       } else {
@@ -3320,21 +3782,65 @@ import {
       }
       fbReadyForWrites = true;
       cloudStatus = "live";
+      lastSyncedUid = authUser?.uid || null;
       updateCloudBadge();
-      render();
       attachRealtimeListeners();
+      render();
     } catch (err) {
+      const code = String(err?.code || err?.message || err).toLowerCase();
+      if (!authUser && code.includes("permission")) {
+        lockedBeforeSignIn = true;
+        orgSyncedFromCloud = false;
+        fbReadyForWrites = false;
+        cloudStatus = "live";
+        cloudError = "";
+        updateCloudBadge();
+        render();
+        return;
+      }
       setCloudError(err);
     }
   }
 
-  async function persistOrgConfig() {
+  async function persistOrgConfig(opts = {}) {
     saveState();
-    if (!db || cloudStatus !== "live") return;
+    if (!db || cloudStatus !== "live") {
+      if (opts.throwOnError) throw new Error("Offline or not connected to Firebase.");
+      return;
+    }
     try {
       await setDoc(doc(db, "config", "org"), getOrgPayload(state), { merge: true });
     } catch (err) {
+      if (opts.throwOnError) throw err;
       toast(`Cloud save failed: ${err?.message || err}`, "error");
+    }
+  }
+
+  async function persistConfidentialPricing(opts = {}) {
+    const payload = buildConfidentialPricingPayload();
+    confidentialPrices = { pricesById: payload.pricesById, pricesByName: payload.pricesByName };
+    if (!db || !fbReadyForWrites) return;
+    try {
+      await setDoc(doc(db, "config", "confidentialPricing"), payload);
+    } catch (err) {
+      if (opts.throwOnError) throw err;
+      toast(`Confidential pricing sync failed: ${err?.message || err}`, "warn");
+    }
+  }
+
+  async function persistAdminLogins(opts = {}) {
+    const entries = {};
+    Object.entries(state.appLogins || {}).forEach(([k, v]) => {
+      const clean = sanitizeLoginMeta(v, k);
+      if (clean) entries[k] = clean;
+    });
+    if (!db || !fbReadyForWrites) return;
+    try {
+      await setDoc(doc(db, "config", "adminLogins"), { entries, updatedAt: new Date().toISOString().slice(0, 10) });
+      adminLoginsSynced = true;
+    } catch (err) {
+      if (opts.throwOnError) throw err;
+      toast(`Admin login list sync failed: ${err?.message || err}`, "warn");
     }
   }
 
@@ -3984,10 +4490,19 @@ import {
   }
 
   function getProductEurPrice(item) {
-    const list = state.products || [];
-    if (!list.length || !item) return null;
+    if (!canSeeProductValues() || !item) return null;
     const pid = String(item.productId || "").trim();
     const pname = String(item.productName || "").trim().toLowerCase();
+    if (pid && Object.prototype.hasOwnProperty.call(confidentialPrices?.pricesById || {}, pid)) {
+      const n = Number(confidentialPrices.pricesById[pid]);
+      return Number.isFinite(n) ? n : null;
+    }
+    if (pname && Object.prototype.hasOwnProperty.call(confidentialPrices?.pricesByName || {}, pname)) {
+      const n = Number(confidentialPrices.pricesByName[pname]);
+      return Number.isFinite(n) ? n : null;
+    }
+    const list = state.products || [];
+    if (!list.length) return null;
     const found = (pid && list.find(p => p.id === pid)) || list.find(p => String(p.name || "").trim().toLowerCase() === pname);
     if (!found || found.unitPriceEur === "" || found.unitPriceEur === null || found.unitPriceEur === undefined) return null;
     const num = Number(found.unitPriceEur);
@@ -4569,7 +5084,14 @@ import {
         msgEl.textContent = currentLang === "fr" ? "Veuillez saisir une adresse email valide." : "Please enter a valid email address.";
         return;
       }
-      if (!isAllowedAdminRecoveryEmail(email)) {
+      let allowed = isAllowedAdminRecoveryEmail(email) || email === ADMIN_RECOVERY_ROOT;
+      if (!allowed && db) {
+        try {
+          const recSnap = await getDoc(doc(db, "authLookup", `rec_${sha256PureJs(email)}`));
+          if (recSnap.exists() && recSnap.data()?.active !== false) allowed = true;
+        } catch (recErr) { /* ignore */ }
+      }
+      if (!allowed) {
         msgEl.textContent = trText("Only an authorized Admin recovery email can reset passwords here. Reps, Managers, and Finance must contact Admin.");
         return;
       }
@@ -4619,7 +5141,29 @@ import {
   }
 
   function getActiveSession() {
-    if (appSession && appSession.loginId) {
+    if (authUser && fbUserDoc && fbUserDoc.active !== false) {
+      return {
+        kind: "firebase_app",
+        uid: authUser.uid,
+        id: fbUserDoc.loginId || authUser.email,
+        key: fbUserDoc.loginKey || String(fbUserDoc.loginId || authUser.email).toLowerCase(),
+        role: fbUserDoc.role,
+        actorId: fbUserDoc.role === "admin" ? null : (fbUserDoc.actorId || null),
+        mustChangePassword: Boolean(fbUserDoc.mustChangePassword)
+      };
+    }
+    if (authUser && String(authUser.email || "").toLowerCase() === ADMIN_RECOVERY_ROOT) {
+      return {
+        kind: "firebase",
+        uid: authUser.uid,
+        id: authUser.email,
+        key: ADMIN_RECOVERY_ROOT,
+        role: "admin",
+        actorId: null,
+        mustChangePassword: false
+      };
+    }
+    if (!lockedBeforeSignIn && appSession && appSession.loginId) {
       const entry = state.appLogins?.[appSession.loginId];
       if (entry && entry.active !== false && (Number(entry.pwdVersion) || 1) === (Number(appSession.pwdVersion) || 1)) {
         return {
@@ -4627,7 +5171,8 @@ import {
           id: entry.loginId || appSession.displayId || appSession.loginId,
           key: appSession.loginId,
           role: entry.role,
-          actorId: entry.role === "admin" ? null : (entry.actorId || null)
+          actorId: entry.role === "admin" ? null : (entry.actorId || null),
+          mustChangePassword: Boolean(entry.mustChangePassword)
         };
       }
     }
@@ -4636,16 +5181,18 @@ import {
       if (mapping) {
         return {
           kind: "firebase",
+          uid: authUser.uid,
           id: authUser.email,
           key: authUser.email.toLowerCase(),
           role: mapping.role,
-          actorId: mapping.role === "admin" ? null : (mapping.actorId || null)
+          actorId: mapping.role === "admin" ? null : (mapping.actorId || null),
+          mustChangePassword: false
         };
       }
-      if (Object.keys(state.userRoles || {}).length === 0 && Object.keys(state.appLogins || {}).length === 0) {
-        return { kind: "firebase", id: authUser.email, key: authUser.email.toLowerCase(), role: "admin", actorId: null };
+      if (!lockedBeforeSignIn && Object.keys(state.userRoles || {}).length === 0 && Object.keys(state.appLogins || {}).length === 0) {
+        return { kind: "firebase", uid: authUser.uid, id: authUser.email, key: authUser.email.toLowerCase(), role: "admin", actorId: null, mustChangePassword: false };
       }
-      return { kind: "firebase", id: authUser.email, key: authUser.email.toLowerCase(), role: null, actorId: null, unmapped: true };
+      return { kind: "firebase", uid: authUser.uid, id: authUser.email, key: authUser.email.toLowerCase(), role: null, actorId: null, unmapped: true };
     }
     return null;
   }
@@ -4654,6 +5201,10 @@ import {
     if (!appSession || !appSession.loginId) return;
     const loginsCount = Object.keys(state.appLogins || {}).length;
     if (cloudStatus !== "live" && loginsCount === 0) return;
+    if (state.securityMode === "firebase_auth_v1") {
+      clearAppSession();
+      return;
+    }
     const entry = state.appLogins?.[appSession.loginId];
     if (!entry || entry.active === false || (Number(entry.pwdVersion) || 1) !== (Number(appSession.pwdVersion) || 1)) {
       clearAppSession();
@@ -4661,58 +5212,164 @@ import {
     }
   }
 
+  function applyPostLoginDefaultView() {
+    ui.drillCountry = "all";
+    ui.drillTeam = "all";
+    ui.drillManager = "all";
+    ui.drillRep = "all";
+    if (ui.role === "finance") {
+      ui.view = "approvals";
+      ui.approvalTab = "finance_pending";
+    } else if (ui.role === "reporting_manager") {
+      ui.view = "dashboard";
+      ui.hubTab = "";
+      ui.approvalTab = "pending_l2";
+    } else if (ui.role === "manager") {
+      ui.view = "dashboard";
+      ui.hubTab = "";
+      ui.approvalTab = "pending_l1";
+    } else if (ui.role === "rep") {
+      ui.view = "submit";
+    }
+  }
+
   async function performSignIn(rawId, pass) {
     const cleanId = String(rawId || "").trim();
     const key = cleanId.toLowerCase();
     if (!cleanId || !pass) throw new Error("Please enter both Login ID and Password.");
-    const entry = state.appLogins?.[key];
-    if (entry) {
-      if (entry.active === false) throw new Error("This account is disabled. Contact Admin.");
-      const ok = await verifyPassword(pass, entry.salt, entry.hash);
-      if (!ok) throw new Error("Incorrect Login ID or Password.");
-      saveAppSession({
-        loginId: key,
-        displayId: entry.loginId || cleanId,
-        pwdVersion: Number(entry.pwdVersion) || 1
-      });
-      idleSignOutNotice = false;
-      touchUserActivity(true);
-      applyAuthRoleBinding();
-      ui.drillCountry = "all";
-      ui.drillTeam = "all";
-      ui.drillManager = "all";
-      ui.drillRep = "all";
-      if (ui.role === "finance") {
-        ui.view = "approvals";
-        ui.approvalTab = "finance_pending";
-      } else if (ui.role === "reporting_manager") {
-        ui.view = "dashboard";
-        ui.hubTab = "";
-        ui.approvalTab = "pending_l2";
-      } else if (ui.role === "manager") {
-        ui.view = "dashboard";
-        ui.hubTab = "";
-        ui.approvalTab = "pending_l1";
+
+    signInInProgress = true;
+    try {
+      // Path 1: Legacy / Admin Email direct Firebase Auth sign-in
+      if (cleanId.includes("@") && auth) {
+        const cred = await signInWithEmailAndPassword(auth, cleanId, pass);
+        authUser = cred.user;
+        lastSyncedUid = cred.user.uid;
+        clearAppSession();
+        idleSignOutNotice = false;
+        touchUserActivity(true);
+        lockedBeforeSignIn = false;
+        try {
+          const uSnap = await getDoc(doc(db, "users", cred.user.uid));
+          if (uSnap.exists()) {
+            fbUserDoc = uSnap.data();
+            if (fbUserDoc.active === false) {
+              fbUserDoc = null;
+              await signOut(auth);
+              authUser = null;
+              throw new Error("This account is disabled. Contact Admin.");
+            }
+          } else if (key === ADMIN_RECOVERY_ROOT) {
+            fbUserDoc = { uid: cred.user.uid, loginKey: key, loginId: cleanId, role: "admin", actorId: null, active: true, mustChangePassword: false };
+          }
+        } catch (uErr) {
+          if (String(uErr?.message || "").includes("disabled")) throw uErr;
+        }
+        await initFirebaseSync();
+        applyAuthRoleBinding();
+        applyPostLoginDefaultView();
+        render();
+        return fbUserDoc?.loginId || cleanId;
       }
-      render();
-      return entry.loginId || cleanId;
+
+      // Path 2: Secured Employee / Login ID via authLookup -> real Firebase Auth
+      let lookupSnap = null;
+      if (db && auth) {
+        try {
+          lookupSnap = await getDoc(doc(db, "authLookup", key));
+        } catch (lkErr) {
+          if (lockedBeforeSignIn) throw lkErr;
+        }
+      }
+      if (lookupSnap && lookupSnap.exists()) {
+        const ld = lookupSnap.data() || {};
+        if (ld.active === false) throw new Error("This account is disabled. Contact Admin.");
+        if (!ld.authEmail) throw new Error("Account setup incomplete. Contact Admin.");
+        let cred;
+        try {
+          cred = await signInWithEmailAndPassword(auth, ld.authEmail, pass);
+        } catch (authErr) {
+          const ac = authErr?.code || "";
+          if (ac === "auth/invalid-credential" || ac === "auth/wrong-password" || ac === "auth/user-not-found") {
+            throw new Error("Incorrect Login ID or Password.");
+          }
+          if (ac === "auth/too-many-requests") {
+            throw new Error("Too many failed attempts. Please wait a few minutes and try again.");
+          }
+          throw authErr;
+        }
+        const uSnap = await getDoc(doc(db, "users", cred.user.uid));
+        if (!uSnap.exists() || uSnap.data()?.active === false) {
+          try { await signOut(auth); } catch (e) { /* ignore */ }
+          authUser = null;
+          fbUserDoc = null;
+          throw new Error("This account is disabled or removed. Contact Admin.");
+        }
+        authUser = cred.user;
+        lastSyncedUid = cred.user.uid;
+        fbUserDoc = uSnap.data();
+        lockedBeforeSignIn = false;
+        clearAppSession();
+        idleSignOutNotice = false;
+        touchUserActivity(true);
+        await initFirebaseSync();
+        applyAuthRoleBinding();
+        applyPostLoginDefaultView();
+        render();
+        return fbUserDoc.loginId || cleanId;
+      }
+
+      // Path 3: Pre-migration transitional PBKDF2 fallback (disabled once Firestore rules are locked)
+      const entry = !lockedBeforeSignIn ? state.appLogins?.[key] : null;
+      if (entry && entry.hash) {
+        if (entry.active === false) throw new Error("This account is disabled. Contact Admin.");
+        const ok = await verifyPassword(pass, entry.salt, entry.hash);
+        if (!ok) throw new Error("Incorrect Login ID or Password.");
+        saveAppSession({
+          loginId: key,
+          displayId: entry.loginId || cleanId,
+          pwdVersion: Number(entry.pwdVersion) || 1
+        });
+        idleSignOutNotice = false;
+        touchUserActivity(true);
+        applyAuthRoleBinding();
+        applyPostLoginDefaultView();
+        render();
+        return entry.loginId || cleanId;
+      }
+
+      throw new Error("Incorrect Login ID or Password.");
+    } finally {
+      signInInProgress = false;
     }
-    if (cleanId.includes("@") && auth) {
-      await signInWithEmailAndPassword(auth, cleanId, pass);
-      return cleanId;
-    }
-    throw new Error("Incorrect Login ID or Password.");
   }
 
   async function performSignOut() {
     if (typeof resetSubmitDraftState === "function") resetSubmitDraftState();
+    clearRealtimeListeners();
     clearAppSession();
+    fbUserDoc = null;
+    adminLoginsSynced = false;
+    lastSyncedUid = null;
+    confidentialPrices = { pricesById: {}, pricesByName: {} };
     if (auth && authUser) {
       try { await signOut(auth); } catch (e) { /* ignore */ }
+      authUser = null;
     }
-    if (!state.requireAuth) {
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+    if (!state.requireAuth && !lockedBeforeSignIn) {
       ui.role = "admin";
       ui.actorId = null;
+    } else {
+      state.agencyReceipts = [];
+      state.allocations = [];
+      state.distributions = [];
+      state.repReports = [];
+      state.activities = [];
+      state.profiles = {};
+      state.appLogins = {};
+      orgSyncedFromCloud = false;
+      fbReadyForWrites = false;
     }
     toast("Signed out.");
     render();
@@ -4772,10 +5429,16 @@ import {
     const sess = getActiveSession();
     if (sess) {
       if (sess.unmapped) return "unmapped";
-      if (sess.kind === "app" && state.appLogins?.[sess.key]?.mustChangePassword) {
+      if (sess.mustChangePassword || (sess.kind === "app" && state.appLogins?.[sess.key]?.mustChangePassword)) {
         return "must_change_password";
       }
       return false;
+    }
+    if (!authInitialized && auth) {
+      return "connecting";
+    }
+    if (lockedBeforeSignIn) {
+      return "signin";
     }
     if (!orgSyncedFromCloud && db) {
       return cloudStatus === "error" ? "offline" : "connecting";
@@ -5494,9 +6157,12 @@ import {
     const periodOn = usePeriod && hasPeriodFilter();
     if (typeof repId === "string" && repId.startsWith("mgr:")) {
       const mgrId = repId.slice(4);
-      const given = state.allocations.filter(a => a.managerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-      const distributedToReps = (state.distributions || []).filter(d => d.managerId === mgrId && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + Number(d.amount || 0), 0);
-      const transferredOut = (state.allocations || []).filter(a => a.fromManagerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + Number(a.amount || 0), 0);
+      const ownCustAgIds = new Set(getCustodianAgenciesForManager(mgrId).map(ag => ag.id));
+      const hoReceived = (state.agencyReceipts || []).filter(r => ownCustAgIds.has(r.agencyId) && (!periodOn || upToPeriodEnd(r.date))).reduce((s, r) => s + Number(r.amount || 0), 0);
+      const agencyReceived = (state.allocations || []).filter(a => a.managerId === mgrId && !ownCustAgIds.has(a.agencyId) && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + Number(a.amount || 0), 0);
+      const given = hoReceived + agencyReceived;
+      const distributedToReps = (state.distributions || []).filter(d => (d.managerId === mgrId || (ownCustAgIds.has(d.agencyId) && !d.managerId && d.repId !== repId)) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + Number(d.amount || 0), 0);
+      const transferredOut = (state.allocations || []).filter(a => ((a.fromManagerId === mgrId && a.managerId !== mgrId) || (ownCustAgIds.has(a.agencyId) && a.managerId !== mgrId && !a.fromManagerId)) && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + Number(a.amount || 0), 0);
       const received = Math.max(0, given - distributedToReps - transferredOut);
       const allOwnActs = state.activities.filter(a => a.repId === repId && a.status !== "draft");
       const periodActs = periodOn ? allOwnActs.filter(a => inPeriod(a.date)) : allOwnActs;
@@ -5506,7 +6172,7 @@ import {
       const cumActs = periodOn ? allOwnActs.filter(a => upToPeriodEnd(a.date)) : allOwnActs;
       const cumApproved = cumActs.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
       const cumPending = cumActs.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
-      return { distributed: received, reported: 0, received, approved, pending, rejected, available: received - cumApproved - cumPending, count: periodActs.length };
+      return { distributed: received, reported: 0, received, hoReceived, agencyReceived, approved, pending, rejected, available: received - cumApproved - cumPending, count: periodActs.length };
     }
     const dists = state.distributions.filter(d => d.repId === repId && (!periodOn || upToPeriodEnd(d.date)));
     const rpts = state.repReports.filter(r => r.repId === repId && (!periodOn || upToPeriodEnd(r.date)));
@@ -5762,6 +6428,102 @@ import {
     return (state.managers || []).find(m => m.empId && String(m.empId).trim().toLowerCase() === empLow) || null;
   }
 
+  function getCustodianAgenciesForManager(mgrId) {
+    if (!mgrId) return [];
+    const linkedRm = getLinkedRmForManager(mgrId);
+    return (state.agencies || []).filter(ag =>
+      isAgencyCustodianForUser(ag, ag.name, "manager", mgrId) ||
+      (linkedRm && isAgencyCustodianForUser(ag, ag.name, "reporting_manager", linkedRm.id))
+    );
+  }
+
+  function buildCombinedStatementStatsForMonth(mgrId, monthYm) {
+    const isAll = !monthYm || monthYm === "all";
+    const inM = it => isAll || fundEntryMonth(it) === monthYm;
+    const upToM = it => isAll || fundEntryMonth(it) <= monthYm;
+    const actInM = a => isAll || String(a.date || "").slice(0, 7) === monthYm;
+    const actUpToM = a => isAll || String(a.date || "").slice(0, 7) <= monthYm;
+
+    const ownCustAgencies = getCustodianAgenciesForManager(mgrId);
+    const ownCustAgIds = new Set(ownCustAgencies.map(ag => ag.id));
+
+    const hoRows = ownCustAgencies.map(ag => {
+      const agRecs = (state.agencyReceipts || []).filter(r => r.agencyId === ag.id);
+      const amount = agRecs.filter(inM).reduce((s, r) => s + Number(r.amount || 0), 0);
+      const cumAmount = agRecs.filter(upToM).reduce((s, r) => s + Number(r.amount || 0), 0);
+      return { agencyId: ag.id, agencyName: ag.name, amount, cumAmount };
+    });
+
+    const agencyMap = {};
+    const agencyCumMap = {};
+    (state.allocations || [])
+      .filter(a => a.managerId === mgrId && !ownCustAgIds.has(a.agencyId))
+      .forEach(a => {
+        const sender = a.fromManagerId
+          ? (getManager(a.fromManagerId)?.name || "Supervisor")
+          : (a.agencyName || getAgency(a.agencyId)?.name || "Agency / Micro Labs");
+        const amt = Number(a.amount || 0);
+        if (upToM(a)) agencyCumMap[sender] = (agencyCumMap[sender] || 0) + amt;
+        if (inM(a)) agencyMap[sender] = (agencyMap[sender] || 0) + amt;
+      });
+    const agencySenders = [...new Set([...Object.keys(agencyMap), ...Object.keys(agencyCumMap)])];
+    const agencyRows = agencySenders.map(senderName => ({
+      senderName,
+      amount: agencyMap[senderName] || 0,
+      cumAmount: agencyCumMap[senderName] || 0
+    }));
+
+    const totalReceived = hoRows.reduce((s, x) => s + x.amount, 0) + agencyRows.reduce((s, x) => s + x.amount, 0);
+    const cumTotalReceived = hoRows.reduce((s, x) => s + x.cumAmount, 0) + agencyRows.reduce((s, x) => s + x.cumAmount, 0);
+
+    const supMap = {};
+    let supTot = 0, supCumTot = 0;
+    (state.allocations || [])
+      .filter(a => (a.fromManagerId === mgrId && a.managerId !== mgrId) || (ownCustAgIds.has(a.agencyId) && a.managerId !== mgrId && !a.fromManagerId))
+      .forEach(a => {
+        const amt = Number(a.amount || 0);
+        if (upToM(a)) supCumTot += amt;
+        if (inM(a)) {
+          supTot += amt;
+          const nm = getManager(a.managerId)?.name || a.managerId || "Supervisor";
+          supMap[nm] = (supMap[nm] || 0) + amt;
+        }
+      });
+
+    const repMap = {};
+    let repTot = 0, repCumTot = 0;
+    const ownRepId = `mgr:${mgrId}`;
+    (state.distributions || [])
+      .filter(d => d.managerId === mgrId || (ownCustAgIds.has(d.agencyId) && !d.managerId && d.repId !== ownRepId))
+      .forEach(d => {
+        const amt = Number(d.amount || 0);
+        if (upToM(d)) repCumTot += amt;
+        if (inM(d)) {
+          repTot += amt;
+          const nm = getRep(d.repId)?.name || d.repId || "Rep";
+          repMap[nm] = (repMap[nm] || 0) + amt;
+        }
+      });
+
+    const ownActsAll = (state.activities || []).filter(a => a.repId === ownRepId && a.status !== "draft" && a.status !== "rejected");
+    const ownActsM = ownActsAll.filter(actInM);
+    const ownApproved = ownActsM.filter(a => a.status === "approved").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const ownPending = ownActsM.filter(a => a.status === "pending").reduce((s, a) => s + Number(a.amount || 0), 0);
+    const ownTotal = ownApproved + ownPending;
+    const ownCumTotal = ownActsAll.filter(actUpToM).reduce((s, a) => s + Number(a.amount || 0), 0);
+
+    return {
+      hoRows,
+      agencyRows,
+      totalReceived,
+      cumTotalReceived,
+      sentToSups: { total: supTot, cumTotal: supCumTot, entries: Object.entries(supMap) },
+      sentToReps: { total: repTot, cumTotal: repCumTot, entries: Object.entries(repMap) },
+      ownActs: { total: ownTotal, approved: ownApproved, pending: ownPending, cumTotal: ownCumTotal },
+      closingBalance: cumTotalReceived - supCumTot - repCumTot - ownCumTotal
+    };
+  }
+
   function getSubordinateManagersForManager(mgrId) {
     const rm = getLinkedRmForManager(mgrId);
     if (!rm) return [];
@@ -5819,9 +6581,14 @@ import {
 
   function managerStats(mgrId, usePeriod = false) {
     const periodOn = usePeriod && hasPeriodFilter();
-    const given = state.allocations.filter(a => a.managerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-    const distributedToReps = (state.distributions || []).filter(d => d.managerId === mgrId && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + Number(d.amount || 0), 0);
-    const transferredOut = (state.allocations || []).filter(a => a.fromManagerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + Number(a.amount || 0), 0);
+    const ownRepId = `mgr:${mgrId}`;
+    const ownCustAgIds = new Set(getCustodianAgenciesForManager(mgrId).map(ag => ag.id));
+    const hoReceived = (state.agencyReceipts || []).filter(r => ownCustAgIds.has(r.agencyId) && (!periodOn || upToPeriodEnd(r.date))).reduce((s, r) => s + Number(r.amount || 0), 0);
+    const agencyReceived = (state.allocations || []).filter(a => a.managerId === mgrId && !ownCustAgIds.has(a.agencyId) && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + Number(a.amount || 0), 0);
+    const given = hoReceived + agencyReceived;
+    const distributedToReps = (state.distributions || []).filter(d => (d.managerId === mgrId || (ownCustAgIds.has(d.agencyId) && !d.managerId && d.repId !== ownRepId)) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + Number(d.amount || 0), 0);
+    const transferredOut = (state.allocations || []).filter(a => ((a.fromManagerId === mgrId && a.managerId !== mgrId) || (ownCustAgIds.has(a.agencyId) && a.managerId !== mgrId && !a.fromManagerId)) && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + Number(a.amount || 0), 0);
+    const netGiven = given - transferredOut;
     const distributed = distributedToReps + transferredOut;
     const myReps = state.reps.filter(r => r.managerId === mgrId);
     let repReceived = 0, approved = 0, pending = 0, repAvail = 0;
@@ -5832,7 +6599,7 @@ import {
       pending += rs.pending;
       repAvail += rs.available;
     });
-    const ownActs = state.activities.filter(a => a.repId === `mgr:${mgrId}` && a.status !== "draft");
+    const ownActs = state.activities.filter(a => a.repId === ownRepId && a.status !== "draft");
     const periodOwnActs = periodOn ? ownActs.filter(a => inPeriod(a.date)) : ownActs;
     const ownApproved = periodOwnActs.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
     const ownPending = periodOwnActs.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
@@ -5841,9 +6608,9 @@ import {
     const cumOwnPending = cumOwnActs.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
     approved += ownApproved;
     pending += ownPending;
-    const undistributed = given - distributed - cumOwnApproved - cumOwnPending;
+    const undistributed = netGiven - distributedToReps - cumOwnApproved - cumOwnPending;
     const totalFinalBalance = undistributed + repAvail;
-    return { given, distributed, distributedToReps, transferredOut, undistributed, repReceived, approved, pending, repAvail, totalFinalBalance, repCount: myReps.length };
+    return { given, hoReceived, agencyReceived, netGiven, distributed, distributedToReps, transferredOut, undistributed, repReceived, approved, pending, repAvail, totalFinalBalance, repCount: myReps.length };
   }
 
   function filteredScope() {
@@ -5906,30 +6673,33 @@ import {
       activities = activities.filter(a => inPeriod(a.date));
     }
 
-    const repIds = new Set(reps.map(r => r.id));
-    const mgrIds = new Set(managers.map(m => m.id));
-    const internalTransfers = getInternalManagerTransfersTotal(mgrIds, periodOn);
-    const externalTransferredOut = (state.allocations || [])
-      .filter(a => a.fromManagerId && mgrIds.has(a.fromManagerId) && !mgrIds.has(a.managerId) && (!periodOn || upToPeriodEnd(a.date)))
-      .reduce((s, a) => s + Number(a.amount || 0), 0);
-    const directCustodianToRep = (state.distributions || [])
-      .filter(d => d.agencyId && !d.managerId && repIds.has(d.repId) && (!periodOn || upToPeriodEnd(d.date)))
-      .reduce((s, d) => s + Number(d.amount || 0), 0);
-    const rawGiven = state.allocations.filter(a => mgrIds.has(a.managerId) && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-    const given = rawGiven - internalTransfers + directCustodianToRep;
-    const distributed = isDrillMgrPool
-      ? state.distributions.filter(d => mgrIds.has(d.managerId) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + d.amount, 0)
-      : state.distributions.filter(d => repIds.has(d.repId) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + d.amount, 0);
     const approved = activities.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
     const pending = activities.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
-    const allMgrOwnApproved = state.activities.filter(a => typeof a.repId === "string" && a.repId.startsWith("mgr:") && mgrIds.has(a.repId.slice(4)) && a.status === "approved" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-    const allMgrOwnPending = state.activities.filter(a => typeof a.repId === "string" && a.repId.startsWith("mgr:") && mgrIds.has(a.repId.slice(4)) && a.status === "pending" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-    const undistributed = given - externalTransferredOut - distributed - allMgrOwnApproved - allMgrOwnPending;
-    const allRepApproved = state.activities.filter(a => repIds.has(a.repId) && a.status === "approved" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-    const allRepPending = state.activities.filter(a => repIds.has(a.repId) && a.status === "pending" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-    const finalBalance = isDrillMgrPool
-      ? undistributed
-      : (given - externalTransferredOut - allRepApproved - allRepPending - allMgrOwnApproved - allMgrOwnPending);
+    let given = 0, distributed = 0, undistributed = 0, finalBalance = 0;
+    if (ui.role === "rep" || (ui.drillRep !== "all" && !isDrillMgrPool)) {
+      const singleRep = reps[0];
+      if (singleRep) {
+        const rs = repStats(singleRep.id, true);
+        given = rs.received;
+        distributed = rs.received;
+        undistributed = 0;
+        finalBalance = rs.available;
+      }
+    } else if (isDrillMgrPool) {
+      const ms = managerStats(ui.drillRep.slice(4), true);
+      given = ms.netGiven;
+      distributed = ms.distributedToReps;
+      undistributed = ms.undistributed;
+      finalBalance = ms.undistributed;
+    } else {
+      managers.forEach(m => {
+        const ms = managerStats(m.id, true);
+        given += ms.netGiven;
+        distributed += ms.distributedToReps;
+        undistributed += ms.undistributed;
+        finalBalance += ms.totalFinalBalance;
+      });
+    }
 
     return { teams, managers, reps, activities, given, distributed, undistributed, approved, pending, finalBalance };
   }
@@ -6683,7 +7453,9 @@ import {
     const rs = repStats(a.repId);
     const actLabel = a.otherText ? `${a.activityType} ${a.otherText}` : a.activityType;
     const mgrName = m?.name || "Manager";
-    const toEmail = String(m?.email || "").trim();
+    const mgrEntry = Object.entries(state.appLogins || {}).find(([, v]) => v && v.role === "manager" && v.actorId === a.managerId);
+    const mgrProfEmail = mgrEntry ? (state.profiles?.[mgrEntry[0]]?.email || "") : "";
+    const toEmail = String(m?.email || mgrProfEmail || "").trim();
     const subject = `[CRM Approval Needed] ${actLabel} — ${r?.name || a.repId} (${r?.code || ""}) · ${fmtMoney(a.amount, a.countryId)}`;
     const body = [
       `Hello ${mgrName},`,
@@ -7045,6 +7817,7 @@ import {
                 <td><span class="badge badge-${x.status}">${x.status.toUpperCase()}</span></td>
               </tr>`;
             }).join("")}
+            ${repActs.length ? `<tr class="table-total-row"><td colspan="4">TOTAL (${repActs.length})</td><td class="text-right num">${fmtMoney(repActs.filter(x => x.status !== "rejected").reduce((s, x) => s + Number(x.amount || 0), 0), a.countryId)}</td><td></td></tr>` : ""}
           </tbody>
         </table>
       </div>
@@ -7116,7 +7889,20 @@ import {
     const repsLogs = isMgrPool ? [] : state.repReports.filter(d => d.repId === rep.id && (!periodOn || upToPeriodEnd(d.date))).sort((a, b) => b.date.localeCompare(a.date));
     const mgrLedgerRows = isMgrPool ? (() => {
       const rows = [];
-      (state.allocations || []).filter(a => a.managerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).forEach(a => {
+      const ownCustAgIds = new Set(getCustodianAgenciesForManager(mgrId).map(ag => ag.id));
+      (state.agencyReceipts || []).filter(r => ownCustAgIds.has(r.agencyId) && (!periodOn || upToPeriodEnd(r.date))).forEach(r => {
+        rows.push({
+          date: r.date || "",
+          month: fundEntryMonth(r),
+          source: "MICRO LABS HO FUNDS",
+          ref: `${r.id} · ${r.agencyName || getAgency(r.agencyId)?.name || ""}${r.note ? " · " + r.note : ""}`,
+          amount: Number(r.amount || 0),
+          isOut: false,
+          proofKey: r.proofFile?.url ? `ml_agency:${r.id}` : "",
+          proofFile: r.proofFile || null
+        });
+      });
+      (state.allocations || []).filter(a => a.managerId === mgrId && !ownCustAgIds.has(a.agencyId) && (!periodOn || upToPeriodEnd(a.date))).forEach(a => {
         const src = a.fromManagerId
           ? (getManager(a.fromManagerId)?.name || "Supervisor")
           : (a.agencyName || getAgency(a.agencyId)?.name || "Micro Labs HO");
@@ -7131,7 +7917,7 @@ import {
           proofFile: a.proofFile || null
         });
       });
-      (state.distributions || []).filter(d => d.managerId === mgrId && (!periodOn || upToPeriodEnd(d.date))).forEach(d => {
+      (state.distributions || []).filter(d => (d.managerId === mgrId || (ownCustAgIds.has(d.agencyId) && !d.managerId && d.repId !== rep.id)) && (!periodOn || upToPeriodEnd(d.date))).forEach(d => {
         const toName = getRep(d.repId)?.name || d.repId;
         rows.push({
           date: d.date || "",
@@ -7144,7 +7930,7 @@ import {
           proofFile: d.proofFile || null
         });
       });
-      (state.allocations || []).filter(a => a.fromManagerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).forEach(a => {
+      (state.allocations || []).filter(a => ((a.fromManagerId === mgrId && a.managerId !== mgrId) || (ownCustAgIds.has(a.agencyId) && a.managerId !== mgrId && !a.fromManagerId)) && (!periodOn || upToPeriodEnd(a.date))).forEach(a => {
         const toName = getManager(a.managerId)?.name || a.managerId;
         rows.push({
           date: a.date || "",
@@ -7214,6 +8000,7 @@ import {
               }).join("")}
               ${!funds.length && !repsLogs.length ? `<tr><td colspan="4" class="empty-state">No funds recorded yet.</td></tr>` : ""}
             `}
+            ${(isMgrPool ? mgrLedgerRows.length > 0 : (funds.length > 0 || repsLogs.length > 0)) ? `<tr class="table-total-row"><td colspan="3">${isMgrPool ? "TOTAL (Retained Own Pool)" : "TOTAL"}</td><td class="text-right num" style="color:var(--primary)">${fmtMoney(rs.received, rep.countryId)}</td></tr>` : ""}
           </tbody>
         </table>
       </div>
@@ -7294,11 +8081,13 @@ import {
     document.getElementById("drawerBody").querySelectorAll("[data-drawer-fund-proof]").forEach(btn => {
       btn.onclick = () => {
         const [ftype, fid] = String(btn.dataset.drawerFundProof || "").split(":");
-        const src = ftype === "alloc"
-          ? (state.allocations || []).find(x => x.id === fid)
-          : ftype === "dist"
-            ? (state.distributions || []).find(x => x.id === fid)
-            : (state.repReports || []).find(x => x.id === fid);
+        const src = ftype === "ml_agency"
+          ? (state.agencyReceipts || []).find(x => x.id === fid)
+          : ftype === "alloc"
+            ? (state.allocations || []).find(x => x.id === fid)
+            : ftype === "dist"
+              ? (state.distributions || []).find(x => x.id === fid)
+              : (state.repReports || []).find(x => x.id === fid);
         if (src?.proofFile?.url) openProofPreview(src.proofFile, `Transfer Proof — ${src.id}`);
       };
     });
@@ -7502,6 +8291,11 @@ import {
   function buildDistributionSummaryTable(items, countryId) {
     if (!items.length) return `<div class="empty-state">No data for current filter.</div>`;
     const maxItems = items.slice(0, 14);
+    const totGiven = items.reduce((s, it) => s + Number(it.given || 0), 0);
+    const totDist = items.reduce((s, it) => s + Number(it.distributed || 0), 0);
+    const totSpent = items.reduce((s, it) => s + Number(it.spent || 0), 0);
+    const totPend = items.reduce((s, it) => s + Number(it.pending || 0), 0);
+    const totBal = items.reduce((s, it) => s + Number(it.balance || 0), 0);
     return `<div class="table-wrap">
       <table>
         <thead>
@@ -7526,6 +8320,14 @@ import {
               <td class="text-right num fw-700" style="color:var(--primary)">${fmtMoney(it.balance, cid)}</td>
             </tr>`;
           }).join("")}
+          <tr class="table-total-row">
+            <td>TOTAL${items.length > 14 ? ` (${items.length})` : ""}</td>
+            <td class="text-right num">${fmtMoney(totGiven, countryId)}</td>
+            <td class="text-right num">${fmtMoney(totDist, countryId)}</td>
+            <td class="text-right num" style="color:var(--primary)">${fmtMoney(totSpent, countryId)}</td>
+            <td class="text-right num" style="color:var(--rose)">${fmtMoney(totPend, countryId)}</td>
+            <td class="text-right num" style="color:var(--primary)">${fmtMoney(totBal, countryId)}</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -7557,25 +8359,21 @@ import {
         let given = 0, distributed = 0, spent = 0, pending = 0, balance = 0;
         cMgrs.forEach(m => {
           const ms = managerStats(m.id, true);
-          given += ms.given; distributed += ms.distributed; spent += ms.approved; pending += ms.pending; balance += ms.totalFinalBalance;
+          given += ms.netGiven; distributed += ms.distributedToReps; spent += ms.approved; pending += ms.pending; balance += ms.totalFinalBalance;
         });
-        const cMgrIds = new Set(cMgrs.map(m => m.id));
-        const internalXfer = getInternalManagerTransfersTotal(cMgrIds, true);
-        given -= internalXfer;
-        distributed -= internalXfer;
         return { label: c.name, shortLabel: c.name, sub: `${cMgrs.length} teams`, countryId: c.id, given, distributed, spent, pending, balance };
       });
     } else if (effectiveChartLevel === "team") {
       chartItems = sc.teams.map(t => {
         const ms = managerStats(t.managerId, true);
         const c = getCountry(t.countryId);
-        return { label: t.name, shortLabel: t.name, sub: `${c?.name} · ${ms.repCount} reps`, countryId: t.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
+        return { label: t.name, shortLabel: t.name, sub: `${c?.name} · ${ms.repCount} reps`, countryId: t.countryId, given: ms.netGiven, distributed: ms.distributedToReps, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else if (effectiveChartLevel === "manager") {
       chartItems = sc.managers.map(m => {
         const ms = managerStats(m.id, true);
         const t = getTeam(m.teamId);
-        return { label: m.name, shortLabel: m.name.split(" ")[0], sub: `${t?.name}`, countryId: m.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
+        return { label: m.name, shortLabel: m.name.split(" ")[0], sub: `${t?.name}`, countryId: m.countryId, given: ms.netGiven, distributed: ms.distributedToReps, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else {
       const ownItems = ui.role !== "rep"
@@ -7608,18 +8406,16 @@ import {
     let drillBody = "";
 
     if (ui.drillCountry === "all" && (ui.role === "admin" || ui.role === "finance")) {
+      let cTotTeams = 0, cTotReps = 0, cTotGiven = 0, cTotDist = 0, cTotAppr = 0, cTotPend = 0, cTotBal = 0;
       drillBody = state.countries.map(c => {
         const cTeams = state.teams.filter(t => t.countryId === c.id);
         const cMgrs = state.managers.filter(m => m.countryId === c.id);
         let given = 0, dist = 0, appr = 0, pend = 0, bal = 0, rc = 0;
         cMgrs.forEach(m => {
           const ms = managerStats(m.id, true);
-          given += ms.given; dist += ms.distributed; appr += ms.approved; pend += ms.pending; bal += ms.totalFinalBalance; rc += ms.repCount;
+          given += ms.netGiven; dist += ms.distributedToReps; appr += ms.approved; pend += ms.pending; bal += ms.totalFinalBalance; rc += ms.repCount;
         });
-        const cMgrIds = new Set(cMgrs.map(m => m.id));
-        const internalXfer = getInternalManagerTransfersTotal(cMgrIds, true);
-        given -= internalXfer;
-        dist -= internalXfer;
+        cTotTeams += cTeams.length; cTotReps += rc; cTotGiven += given; cTotDist += dist; cTotAppr += appr; cTotPend += pend; cTotBal += bal;
         const pctS = given ? (appr / given) * 100 : 0;
         const pctP = given ? (pend / given) * 100 : 0;
         return `<tr class="clickable" data-drill-c="${c.id}">
@@ -7633,32 +8429,56 @@ import {
           <td class="text-right num fw-700" style="color:var(--emerald)">${fmtMoney(bal, c.id)}</td>
           <td class="text-right num fw-600">${Math.round(pctS + pctP)}%</td>
         </tr>`;
-      }).join("");
+      }).join("") + (state.countries.length ? `<tr class="table-total-row">
+        <td>TOTAL (${state.countries.length})</td>
+        <td class="text-center num">${cTotTeams}</td>
+        <td class="text-center num">${cTotReps}</td>
+        <td class="text-right num">${fmtMoney(cTotGiven, ui.drillCountry)}</td>
+        <td class="text-right num">${fmtMoney(cTotDist, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--primary)">${fmtMoney(cTotAppr, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--amber)">${fmtMoney(cTotPend, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--emerald)">${fmtMoney(cTotBal, ui.drillCountry)}</td>
+        <td class="text-right num">${cTotGiven ? Math.round(((cTotAppr + cTotPend) / cTotGiven) * 100) : 0}%</td>
+      </tr>` : "");
     } else if (ui.drillTeam === "all" && (ui.role === "admin" || ui.role === "finance")) {
       drillTitle = "Team-Wise & Manager-Wise Breakdown";
-      drillHead = "<tr><th>Team</th><th>Manager</th><th class='text-center'>Reps</th><th class='text-right'>Fund Given</th><th class='text-right'>Distributed</th><th class='text-right'>Undistributed</th><th class='text-right'>Approved</th><th class='text-right'>Pending</th><th class='text-right'>Final Balance</th></tr>";
-      drillBody = sc.teams.map(t => {
+      drillHead = "<tr><th>Team</th><th>Manager</th><th class='text-center'>Reps</th><th class='text-right'>Fund Given (Net)</th><th class='text-right'>Dist. to Reps</th><th class='text-right'>Undistributed</th><th class='text-right'>Approved</th><th class='text-right'>Pending</th><th class='text-right'>Final Balance</th></tr>";
+      let tTotReps = 0, tTotGiven = 0, tTotDist = 0, tTotUndist = 0, tTotAppr = 0, tTotPend = 0, tTotBal = 0;
+      const tRowsHtml = sc.teams.map(t => {
         const m = getManager(t.managerId);
         const ms = managerStats(t.managerId, true);
+        tTotReps += ms.repCount; tTotGiven += ms.netGiven; tTotDist += ms.distributedToReps; tTotUndist += ms.undistributed; tTotAppr += ms.approved; tTotPend += ms.pending; tTotBal += ms.totalFinalBalance;
         return `<tr class="clickable" data-drill-t="${t.id}">
           <td><strong>${escHtml(t.name)}</strong><div class="small muted">${escHtml(getCountry(t.countryId)?.name)}</div></td>
           <td>${escHtml(m?.name)}</td>
           <td class="text-center num">${ms.repCount}</td>
-          <td class="text-right num fw-600">${fmtMoney(ms.given, t.countryId)}</td>
-          <td class="text-right num">${fmtMoney(ms.distributed, t.countryId)}</td>
+          <td class="text-right num fw-600">${fmtMoney(ms.netGiven, t.countryId)}${ms.transferredOut > 0 ? `<div class="small muted">Rec: ${fmtMoney(ms.given, t.countryId)} · To Sups: ${fmtMoney(ms.transferredOut, t.countryId)}</div>` : ""}</td>
+          <td class="text-right num">${fmtMoney(ms.distributedToReps, t.countryId)}</td>
           <td class="text-right num muted">${fmtMoney(ms.undistributed, t.countryId)}</td>
           <td class="text-right num" style="color:var(--primary)">${fmtMoney(ms.approved, t.countryId)}</td>
           <td class="text-right num" style="color:var(--amber)">${fmtMoney(ms.pending, t.countryId)}</td>
           <td class="text-right num fw-700" style="color:var(--emerald)">${fmtMoney(ms.totalFinalBalance, t.countryId)}</td>
         </tr>`;
       }).join("");
+      drillBody = tRowsHtml + (sc.teams.length ? `<tr class="table-total-row">
+        <td colspan="2">TOTAL (${sc.teams.length})</td>
+        <td class="text-center num">${tTotReps}</td>
+        <td class="text-right num">${fmtMoney(tTotGiven, ui.drillCountry)}</td>
+        <td class="text-right num">${fmtMoney(tTotDist, ui.drillCountry)}</td>
+        <td class="text-right num muted">${fmtMoney(tTotUndist, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--primary)">${fmtMoney(tTotAppr, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--amber)">${fmtMoney(tTotPend, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--emerald)">${fmtMoney(tTotBal, ui.drillCountry)}</td>
+      </tr>` : "");
     } else {
       drillTitle = "Medical Rep-Wise Balances (Click a Rep for Full Ledger & Photos)";
       drillHead = "<tr><th>Code</th><th>Medical Rep</th><th>Team</th><th class='text-right'>Funds Received</th><th class='text-right'>Approved Spend</th><th class='text-right'>Pending</th><th class='text-right'>Available Balance</th><th class='text-center'>Activities</th></tr>";
+      let rTotRec = 0, rTotAppr = 0, rTotPend = 0, rTotBal = 0, rTotActs = 0, rRowCnt = 0;
       const mgrOwnDrillRows = ui.role !== "rep"
         ? sc.managers.filter(m => ui.drillRep === "all" || ui.drillRep === `mgr:${m.id}`).map(m => {
             const ownId = `mgr:${m.id}`;
             const ownRs = repStats(ownId, true);
+            rTotRec += ownRs.received; rTotAppr += ownRs.approved; rTotPend += ownRs.pending; rTotBal += ownRs.available; rTotActs += ownRs.count; rRowCnt++;
             return `<tr class="clickable" data-open-rep="${ownId}" style="background:#f0f5ff;">
               <td style="border-left:3px solid var(--primary);"><span class="badge badge-blue num">${escHtml(m.empId || m.id)}</span></td>
               <td><strong>${escHtml(m.name)}</strong> <span class="badge badge-blue">Own Activity / Pool</span>${m.hq ? `<div class="small muted">HQ: ${escHtml(m.hq)}</div>` : ""}</td>
@@ -7671,8 +8491,9 @@ import {
             </tr>`;
           }).join("")
         : "";
-      drillBody = mgrOwnDrillRows + sc.reps.map(r => {
+      const repDrillRows = sc.reps.map(r => {
         const rs = repStats(r.id, true);
+        rTotRec += rs.received; rTotAppr += rs.approved; rTotPend += rs.pending; rTotBal += rs.available; rTotActs += rs.count; rRowCnt++;
         return `<tr class="clickable" data-open-rep="${r.id}">
           <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
           <td><strong>${escHtml(r.name)}</strong>${r.status && r.status !== "Active" ? ` <span class="badge badge-pending">${escHtml(r.status)}</span>` : ""}${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}</td>
@@ -7684,6 +8505,14 @@ import {
           <td class="text-center num">${rs.count}</td>
         </tr>`;
       }).join("");
+      drillBody = mgrOwnDrillRows + repDrillRows + (rRowCnt ? `<tr class="table-total-row">
+        <td colspan="3">TOTAL</td>
+        <td class="text-right num">${fmtMoney(rTotRec, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--primary)">${fmtMoney(rTotAppr, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:var(--amber)">${fmtMoney(rTotPend, ui.drillCountry)}</td>
+        <td class="text-right num" style="color:${rTotBal < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(rTotBal, ui.drillCountry)}</td>
+        <td class="text-center num">${rTotActs}</td>
+      </tr>` : "");
     }
 
     el.innerHTML = `
@@ -7943,13 +8772,13 @@ import {
       chartItems = sc.teams.map(t => {
         const ms = managerStats(t.managerId, true);
         const c = getCountry(t.countryId);
-        return { label: t.name, sub: `${c?.name} · ${ms.repCount} reps`, countryId: t.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
+        return { label: t.name, sub: `${c?.name} · ${ms.repCount} reps`, countryId: t.countryId, given: ms.netGiven, distributed: ms.distributedToReps, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else if (lvl === "manager") {
       chartItems = sc.managers.map(m => {
         const ms = managerStats(m.id, true);
         const t = getTeam(m.teamId);
-        return { label: m.name, sub: `${t?.name}`, countryId: m.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
+        return { label: m.name, sub: `${t?.name}`, countryId: m.countryId, given: ms.netGiven, distributed: ms.distributedToReps, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else {
       const ownItems = sc.managers.map(m => {
@@ -8021,27 +8850,56 @@ import {
   function renderReports(el, opts = {}) {
     const sc = filteredScope();
     const periodOn = hasPeriodFilter();
+    let totReps = 0, totGiven = 0, totDist = 0, totUndist = 0, totApproved = 0, totPending = 0, totFinalBalance = 0;
     const rows = sc.managers.map(m => {
       const ms = managerStats(m.id, true);
+      totReps += ms.repCount;
+      totGiven += ms.netGiven;
+      totDist += ms.distributedToReps;
+      totUndist += ms.undistributed;
+      totApproved += ms.approved;
+      totPending += ms.pending;
+      totFinalBalance += ms.totalFinalBalance;
       const t = getTeam(m.teamId);
       const c = getCountry(m.countryId);
       const rm = getReportingManagerForSupervisor(m.id);
-      const pctSpent = ms.given ? (ms.approved / ms.given) * 100 : 0;
-      const pctPend = ms.given ? (ms.pending / ms.given) * 100 : 0;
-      const pctAvail = ms.given ? (ms.totalFinalBalance / ms.given) * 100 : 0;
+      const pctSpent = ms.netGiven ? (ms.approved / ms.netGiven) * 100 : 0;
+      const pctPend = ms.netGiven ? (ms.pending / ms.netGiven) * 100 : 0;
+      const pctAvail = ms.netGiven ? (ms.totalFinalBalance / ms.netGiven) * 100 : 0;
       const ownRepId = `mgr:${m.id}`;
       const showOwnPoolRow = ui.drillRep === "all" || ui.drillRep === ownRepId;
       const ownRs = showOwnPoolRow ? repStats(ownRepId, true) : null;
       const expanded = ((ui.role === "manager" || ui.role === "reporting_manager") && sc.managers.length === 1) || ui.drillRep === ownRepId || ui.expandedManager === m.id;
       const myReps = state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep));
+      let subRec = ownRs ? ownRs.received : 0;
+      let subApp = ownRs ? ownRs.approved : 0;
+      let subPend = ownRs ? ownRs.pending : 0;
+      let subBal = ownRs ? ownRs.available : 0;
+      const subRepRowsHtml = myReps.map(r => {
+        const rs = repStats(r.id, true);
+        subRec += rs.received; subApp += rs.approved; subPend += rs.pending; subBal += rs.available;
+        return `<tr>
+          <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
+          <td class="fw-600">${escHtml(r.name)}${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}${r.status && r.status !== "Active" ? ` <span class="badge badge-pending">${escHtml(r.status)}</span>` : ""}</td>
+          <td class="text-right num">${fmtMoney(rs.received, r.countryId)}</td>
+          <td class="text-right num" style="color:var(--primary)">${fmtMoney(rs.approved, r.countryId)}</td>
+          <td class="text-right num" style="color:var(--amber)">${fmtMoney(rs.pending, r.countryId)}</td>
+          <td class="text-right num fw-700" style="color:${rs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(rs.available, r.countryId)}</td>
+          <td class="text-center" style="white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm" data-open-rep="${r.id}">View Ledger</button>
+            <button class="btn btn-primary btn-sm" data-export-rep="${r.id}" title="Download all activities for this delegate as Excel CSV">CSV</button>
+          </td>
+        </tr>`;
+      }).join("");
+      const hasSubRows = Boolean(showOwnPoolRow && ownRs) || myReps.length > 0;
       return `
         <tr class="clickable" data-expand-m="${m.id}">
           <td><strong>${expanded ? "▾" : "▸"} ${escHtml(m.name)}</strong><div class="small muted">${escHtml(m.empId || "")}${m.designation ? ` · ${escHtml(m.designation)}` : ""}${m.hq ? ` · ${escHtml(m.hq)}` : ""}${rm ? ` · Reporting Mgr: ${escHtml(rm.name)}` : ""}</div></td>
           <td>${escHtml(c?.name)}</td>
           <td>${escHtml(t?.name)}</td>
           <td class="text-center num">${ms.repCount}</td>
-          <td class="text-right num fw-600">${fmtMoney(ms.given, m.countryId)}</td>
-          <td class="text-right num">${fmtMoney(ms.distributed, m.countryId)}</td>
+          <td class="text-right num fw-600">${fmtMoney(ms.netGiven, m.countryId)}${ms.transferredOut > 0 ? `<div class="small muted">Rec: ${fmtMoney(ms.given, m.countryId)} · To Sups: ${fmtMoney(ms.transferredOut, m.countryId)}</div>` : ""}</td>
+          <td class="text-right num">${fmtMoney(ms.distributedToReps, m.countryId)}</td>
           <td class="text-right num muted">${fmtMoney(ms.undistributed, m.countryId)}</td>
           <td class="text-right num" style="color:var(--primary)">${fmtMoney(ms.approved, m.countryId)}</td>
           <td class="text-right num" style="color:var(--amber)">${fmtMoney(ms.pending, m.countryId)}</td>
@@ -8072,21 +8930,15 @@ import {
                         <button class="btn btn-primary btn-sm" data-export-rep="${ownRepId}" title="Download all own activities for this manager as Excel CSV">CSV</button>
                       </td>
                     </tr>` : ""}
-                    ${myReps.map(r => {
-                      const rs = repStats(r.id, true);
-                      return `<tr>
-                        <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
-                        <td class="fw-600">${escHtml(r.name)}${r.hq ? `<div class="small muted">HQ: ${escHtml(r.hq)}</div>` : ""}${r.status && r.status !== "Active" ? ` <span class="badge badge-pending">${escHtml(r.status)}</span>` : ""}</td>
-                        <td class="text-right num">${fmtMoney(rs.received, r.countryId)}</td>
-                        <td class="text-right num" style="color:var(--primary)">${fmtMoney(rs.approved, r.countryId)}</td>
-                        <td class="text-right num" style="color:var(--amber)">${fmtMoney(rs.pending, r.countryId)}</td>
-                        <td class="text-right num fw-700" style="color:${rs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(rs.available, r.countryId)}</td>
-                        <td class="text-center" style="white-space:nowrap;">
-                          <button class="btn btn-secondary btn-sm" data-open-rep="${r.id}">View Ledger</button>
-                          <button class="btn btn-primary btn-sm" data-export-rep="${r.id}" title="Download all activities for this delegate as Excel CSV">CSV</button>
-                        </td>
-                      </tr>`;
-                    }).join("")}
+                    ${subRepRowsHtml}
+                    ${hasSubRows ? `<tr class="table-total-row">
+                      <td colspan="2">TOTAL</td>
+                      <td class="text-right num">${fmtMoney(subRec, m.countryId)}</td>
+                      <td class="text-right num" style="color:var(--primary)">${fmtMoney(subApp, m.countryId)}</td>
+                      <td class="text-right num" style="color:var(--amber)">${fmtMoney(subPend, m.countryId)}</td>
+                      <td class="text-right num" style="color:${subBal < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(subBal, m.countryId)}</td>
+                      <td></td>
+                    </tr>` : ""}
                   </tbody>
                 </table>
               </div>
@@ -8095,6 +8947,18 @@ import {
         </tr>` : ""}
       `;
     }).join("");
+    const totPctUsed = totGiven ? Math.round(((totApproved + totPending) / totGiven) * 100) : 0;
+    const totalRowHtml = sc.managers.length ? `<tr class="table-total-row">
+      <td colspan="3">TOTAL (${sc.managers.length})</td>
+      <td class="text-center num">${totReps}</td>
+      <td class="text-right num">${fmtMoney(totGiven, ui.drillCountry)}</td>
+      <td class="text-right num">${fmtMoney(totDist, ui.drillCountry)}</td>
+      <td class="text-right num muted">${fmtMoney(totUndist, ui.drillCountry)}</td>
+      <td class="text-right num" style="color:var(--primary)">${fmtMoney(totApproved, ui.drillCountry)}</td>
+      <td class="text-right num" style="color:var(--amber)">${fmtMoney(totPending, ui.drillCountry)}</td>
+      <td class="text-right num" style="color:var(--emerald)">${fmtMoney(totFinalBalance, ui.drillCountry)}</td>
+      <td class="text-right num">${totPctUsed}%</td>
+    </tr>` : "";
 
     el.innerHTML = `
       ${opts.hideFilterBar ? "" : renderFilterBar(false)}
@@ -8120,12 +8984,12 @@ import {
             <thead>
               <tr>
                 <th>Manager</th><th>Country</th><th>Team</th><th class="text-center">Reps</th>
-                <th class="text-right">Fund Given</th><th class="text-right">Distributed</th>
+                <th class="text-right">Fund Given (Net)</th><th class="text-right">Dist. to Reps</th>
                 <th class="text-right">Undistributed</th><th class="text-right">Approved Spend</th>
                 <th class="text-right">Pending</th><th class="text-right">Final Balance</th><th class="text-right">% Used</th>
               </tr>
             </thead>
-            <tbody>${rows || `<tr><td colspan="11" class="empty-state">No managers match filter.</td></tr>`}</tbody>
+            <tbody>${rows ? `${rows}${totalRowHtml}` : `<tr><td colspan="11" class="empty-state">No managers match filter.</td></tr>`}</tbody>
           </table>
         </div>
       </div>
@@ -8675,7 +9539,7 @@ import {
       <h2>${pTxt.sumTitle}</h2>
       <table>
         <thead><tr><th>${pTxt.thDate}</th><th>${pTxt.thId}</th><th>${pTxt.thSup}</th><th>${pTxt.thRep}</th><th>${pTxt.thAct}</th><th>${pTxt.thSt}</th><th>${pTxt.thNotes}</th><th class="right">${pTxt.thVal}</th><th>${pTxt.thStatus}</th></tr></thead>
-        <tbody>${rowsHtml}</tbody>
+        <tbody>${rowsHtml}${sorted.length ? `<tr style="background:#edf2fa; font-weight:700; border-top:2px solid #002395;"><td colspan="7">TOTAL (${sorted.length})</td><td class="right">${escHtml(fmtMoney(approvedSum + pendingSum, refCountry))}</td><td></td></tr>` : ""}</tbody>
       </table>
       <div class="proof-section">
         <h2>${pTxt.proofTitle}</h2>
@@ -8762,12 +9626,12 @@ import {
       const ownRepId = `mgr:${m.id}`;
       if (ui.drillRep === "all" || ui.drillRep === ownRepId) {
         const ownRs = repStats(ownRepId, true);
-        lines.push([pLabel, c, t, m.name, m.empId || m.id, `${m.name} (Own Pool)`, ms.given, ms.undistributed, ownRs.received, ownRs.approved, ownRs.pending, ownRs.available]
+        lines.push([pLabel, c, t, m.name, m.empId || m.id, `${m.name} (Own Pool)`, ms.netGiven, ms.undistributed, ownRs.received, ownRs.approved, ownRs.pending, ownRs.available]
           .map(csvCell).join(","));
       }
       state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep)).forEach(r => {
         const rs = repStats(r.id, true);
-        lines.push([pLabel, c, t, m.name, r.code, r.name, ms.given, ms.undistributed, rs.received, rs.approved, rs.pending, rs.available]
+        lines.push([pLabel, c, t, m.name, r.code, r.name, ms.netGiven, ms.undistributed, rs.received, rs.approved, rs.pending, rs.available]
           .map(csvCell).join(","));
       });
     });
@@ -9753,9 +10617,17 @@ import {
         });
       const agRecipEntries = Object.entries(agRecipTotals);
       const empBadge = formatAgencyCustodianBadge(ag);
+      const linkedCustMgr = isAdmin ? (() => {
+        if (ag.custodianRole === "manager" && ag.custodianActorId) return getManager(ag.custodianActorId);
+        if (ag.custodianRole === "reporting_manager" && ag.custodianActorId) return getLinkedManagerForRm(ag.custodianActorId);
+        return null;
+      })() : null;
+      const unifiedBalHint = linkedCustMgr
+        ? `<div class="small" style="color:var(--primary-text); font-weight:600;">Unified Promo A/C Bal: ${fmtMoney(managerStats(linkedCustMgr.id).undistributed, linkedCustMgr.countryId || defaultCurCid)}</div>`
+        : "";
       return `<tr>
         <td class="small fw-600" style="color:var(--primary-text);">MICRO LABS HO FUNDS</td>
-        <td><strong>${escHtml(ag.name)}</strong>${empBadge ? `<div class="small" style="color:var(--primary);">${escHtml(empBadge)}</div>` : ""}</td>
+        <td><strong>${escHtml(ag.name)}</strong>${empBadge ? `<div class="small" style="color:var(--primary);">${escHtml(empBadge)}</div>` : ""}${unifiedBalHint}</td>
         <td class="text-right num fw-600">${fmtMoney(st.received, defaultCurCid)}</td>
         <td class="text-right num">${fmtMoney(st.disbursed, defaultCurCid)}${agRecipEntries.length ? `<div class="small muted">→ ${agRecipEntries.map(([nm, amt]) => `${escHtml(nm)}: ${fmtMoney(amt, defaultCurCid)}`).join(" · ")}</div>` : ""}</td>
         <td class="text-right num fw-700" style="color:${st.remaining < 0 ? "var(--rose)" : "var(--primary)"};">${fmtMoney(st.remaining, defaultCurCid)}</td>
@@ -9765,31 +10637,15 @@ import {
     const selfMgrForSummary = !isAdmin
       ? (ui.role === "manager" ? getManager(ui.actorId) : (ui.role === "reporting_manager" ? rmLinkedMgr : null))
       : null;
-    let leaderPoolRowHtml = "";
-    if (selfMgrForSummary) {
-      const leaderCurCid = selfMgrForSummary.countryId || defaultCurCid;
-      const leaderPoolSt = leaderAgencyPoolStatsForMonth(selfMgrForSummary.id, myCustodianAgencyIds, ui.fundMonth);
-      agTotRec += leaderPoolSt.received - leaderPoolSt.legacySelfXfer;
-      agTotDis += leaderPoolSt.distributed - leaderPoolSt.legacySelfXfer;
-      agTotRem += leaderPoolSt.remaining;
-      const senderTxt = leaderPoolSt.senders.length ? leaderPoolSt.senders.join(", ") : "Agency / Reporting Supervisor";
-      const subMeta = [selfMgrForSummary.empId || "", selfMgrForSummary.designation || ""].filter(Boolean).join(" · ");
-      leaderPoolRowHtml = `<tr>
-        <td class="small fw-600" style="color:var(--primary-text);">${escHtml(senderTxt)}</td>
-        <td><strong>${escHtml(selfMgrForSummary.name)} Promo A/C Funds received from Agency</strong>${subMeta ? `<div class="small" style="color:var(--primary);">${escHtml(subMeta)}</div>` : ""}</td>
-        <td class="text-right num fw-600">${fmtMoney(leaderPoolSt.received, leaderCurCid)}</td>
-        <td class="text-right num">${fmtMoney(leaderPoolSt.distributed, leaderCurCid)}${leaderPoolSt.recipientEntries.length ? `<div class="small muted">→ ${leaderPoolSt.recipientEntries.map(([nm, amt]) => `${escHtml(nm)}: ${fmtMoney(amt, leaderCurCid)}`).join(" · ")}</div>` : ""}</td>
-        <td class="text-right num fw-700" style="color:${leaderPoolSt.remaining < 0 ? "var(--rose)" : "var(--primary)"};">${fmtMoney(leaderPoolSt.remaining, leaderCurCid)}</td>
-      </tr>`;
-    }
-    const summaryRowCount = visibleAgencies.length + (selfMgrForSummary ? 1 : 0);
+    const useUnifiedManagerStatement = !isAdmin && Boolean(selfMgrForSummary);
+    const combinedStmt = useUnifiedManagerStatement
+      ? buildCombinedStatementStatsForMonth(selfMgrForSummary.id, ui.fundMonth)
+      : null;
     const summaryCardTitle = isAdmin
       ? `Micro Labs HO Funds → Custodian Balances (${visibleAgencies.length})`
-      : (isEmployeeCustodian && selfMgrForSummary)
-        ? `My Fund Summary — HO Custodian & Agency Funds (${summaryRowCount})`
-        : isEmployeeCustodian
-          ? `My HO Custodian Fund Balance (${visibleAgencies.length})`
-          : "My Fund Balance Summary";
+      : useUnifiedManagerStatement
+        ? `${selfMgrForSummary.name} Promo A/C — Combined Fund Statement`
+        : `My HO Custodian Fund Balance (${visibleAgencies.length})`;
 
     const allocAgencyOptions = isAdmin
       ? `${agencyOptions}<option value="direct">Direct / MICRO LABS HO FUNDS (No Agency Pool)</option>`
@@ -9941,7 +10797,75 @@ import {
         <button type="button" class="btn btn-secondary btn-sm" id="btnResetFundFilters" style="align-self:flex-end;">Reset Filters</button>
       </div>
 
-      ${(isAdmin || isEmployeeCustodian || Boolean(selfMgrForSummary)) ? `
+      ${useUnifiedManagerStatement && combinedStmt ? (() => {
+        const lCid = selfMgrForSummary.countryId || defaultCurCid;
+        const hoHtml = combinedStmt.hoRows.map(hr => `<tr>
+          <td><strong>Inflow — Micro Labs HO</strong></td>
+          <td class="small"><code>MICRO LABS HO FUNDS</code> → <strong>${escHtml(hr.agencyName)}</strong></td>
+          <td class="text-right num fw-700" style="color:var(--emerald);">+ ${fmtMoney(hr.amount, lCid)}</td>
+        </tr>`).join("");
+        const agHtml = (combinedStmt.agencyRows.length ? combinedStmt.agencyRows : [{ senderName: "Agency / Reporting Supervisor", amount: 0 }]).map(ar => `<tr>
+          <td><strong>Inflow — Agency</strong></td>
+          <td class="small"><code>${escHtml(ar.senderName)}</code> → <strong>${escHtml(selfMgrForSummary.name)}</strong></td>
+          <td class="text-right num fw-700" style="color:${ar.amount > 0 ? "var(--emerald)" : "var(--text-subtle)"};">+ ${fmtMoney(ar.amount, lCid)}</td>
+        </tr>`).join("");
+        const supDetail = combinedStmt.sentToSups.entries.length
+          ? `→ ${combinedStmt.sentToSups.entries.map(([nm, amt]) => `${escHtml(nm)}: ${fmtMoney(amt, lCid)}`).join(" · ")}`
+          : "Transfers to reporting supervisors";
+        const repDetail = combinedStmt.sentToReps.entries.length
+          ? `→ ${combinedStmt.sentToReps.entries.map(([nm, amt]) => `${escHtml(nm)}: ${fmtMoney(amt, lCid)}`).join(" · ")}`
+          : "Direct advances to team reps";
+        const ownDetail = `Approved: ${fmtMoney(combinedStmt.ownActs.approved, lCid)} · Pending: ${fmtMoney(combinedStmt.ownActs.pending, lCid)}`;
+        return `
+      <div class="card mb-16">
+        <div class="card-header">
+          <div class="flex-center" style="flex-wrap:wrap; gap:8px;">
+            <h2 class="card-title">${escHtml(summaryCardTitle)}</h2>
+            <span class="badge ${ui.fundMonth === "all" ? "badge-slate" : "badge-teal"}">${escHtml(monthBadgeText)}</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:28%;">Section</th>
+                <th>Details</th>
+                <th class="text-right" style="width:190px;">Amount (${escHtml(getCountry(lCid)?.currency || "XAF")})</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${hoHtml}
+              ${agHtml}
+              <tr class="stmt-subtotal-row">
+                <td>TOTAL FUNDS RECEIVED</td>
+                <td class="small">${combinedStmt.hoRows.length ? "Combined Inflows (HO + Agency)" : "Total Inflows"}</td>
+                <td class="text-right num">${fmtMoney(combinedStmt.totalReceived, lCid)}</td>
+              </tr>
+              <tr>
+                <td>Less: Sent to Reporting Supervisors</td>
+                <td class="small muted">${supDetail}</td>
+                <td class="text-right num" style="color:${combinedStmt.sentToSups.total > 0 ? "var(--rose)" : "var(--text-subtle)"}; font-weight:${combinedStmt.sentToSups.total > 0 ? "700" : "500"};">− ${fmtMoney(combinedStmt.sentToSups.total, lCid)}</td>
+              </tr>
+              <tr>
+                <td>Less: Sent to Medical Reps</td>
+                <td class="small muted">${repDetail}</td>
+                <td class="text-right num" style="color:${combinedStmt.sentToReps.total > 0 ? "var(--rose)" : "var(--text-subtle)"}; font-weight:${combinedStmt.sentToReps.total > 0 ? "700" : "500"};">− ${fmtMoney(combinedStmt.sentToReps.total, lCid)}</td>
+              </tr>
+              <tr>
+                <td>Less: ${escHtml(selfMgrForSummary.name)} Own CRM Activities</td>
+                <td class="small muted">${escHtml(ownDetail)}</td>
+                <td class="text-right num" style="color:${combinedStmt.ownActs.total > 0 ? "var(--rose)" : "var(--text-subtle)"}; font-weight:${combinedStmt.ownActs.total > 0 ? "700" : "500"};">− ${fmtMoney(combinedStmt.ownActs.total, lCid)}</td>
+              </tr>
+              <tr class="stmt-closing-row">
+                <td>CLOSING AVAILABLE BALANCE</td>
+                <td class="small" style="font-weight:500;">One single unified balance used across Funds, Submit Activity &amp; Team Hub</td>
+                <td class="text-right num" style="font-size:15.5px; color:${combinedStmt.closingBalance < 0 ? "var(--rose)" : "#002395"};">${fmtMoney(combinedStmt.closingBalance, lCid)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+      })() : (isAdmin || isEmployeeCustodian) ? `
       <div class="card mb-16">
         <div class="card-header">
           <div class="flex-center" style="flex-wrap:wrap; gap:8px;">
@@ -9962,13 +10886,13 @@ import {
               </tr>
             </thead>
             <tbody>
-              ${agRowsHtml}${leaderPoolRowHtml}
-              ${(isAdmin || summaryRowCount > 1) ? `<tr style="background:var(--surface-2); font-weight:700;">
+              ${agRowsHtml}
+              <tr class="table-total-row">
                 <td colspan="2">TOTAL</td>
                 <td class="text-right num">${fmtMoney(agTotRec, defaultCurCid)}</td>
                 <td class="text-right num">${fmtMoney(agTotDis, defaultCurCid)}</td>
                 <td class="text-right num" style="color:${agTotRem < 0 ? "var(--rose)" : "var(--primary)"};">${fmtMoney(agTotRem, defaultCurCid)}</td>
-              </tr>` : ""}
+              </tr>
             </tbody>
           </table>
         </div>
@@ -10067,7 +10991,7 @@ import {
             </div>
             <div class="amt-words-bar" id="allocAmtWords"></div>
           </form>
-        </div>` : (isEmployeeCustodian ? `
+        </div>` : (!useUnifiedManagerStatement && isEmployeeCustodian ? `
         <div class="fund-excel-section fund-sec-ho">
           <div class="fund-excel-head">
             <div class="fund-excel-head-text">
@@ -10117,22 +11041,25 @@ import {
         </div>` : "")}
 
         ${showDistCard ? `
-        <div class="fund-excel-section fund-sec-agency">
+        <div class="fund-excel-section ${useUnifiedManagerStatement ? "fund-sec-ho" : "fund-sec-agency"}">
           <div class="fund-excel-head">
             <div class="fund-excel-head-text">
-              <h2 class="card-title" style="font-weight:800;">${isAdmin ? "3. " : ""}Funds Received from Agency Redistribute To: Reporting Supervisor / Rep</h2>
-              <div class="card-sub">Select Supervisor first — transfer to their reporting supervisors/managers or reporting reps</div>
+              <h2 class="card-title" style="font-weight:800;">${isAdmin ? "3. Funds Received from Agency Redistribute To: Reporting Supervisor / Rep" : "Redistribute Funds To: Reporting Supervisor / Rep"}</h2>
+              <div class="card-sub">${isAdmin ? "Select Supervisor first — transfer to their reporting supervisors/managers or reporting reps" : (isEmployeeCustodian ? "One single balance (HO + Agency combined) — transfer to any reporting supervisor or rep" : "Transfer from your available balance to your reporting supervisors or reporting reps")}</div>
             </div>
-            <span class="badge badge-teal">Manager</span>
+            <span class="badge ${useUnifiedManagerStatement ? "badge-blue" : "badge-teal"}">${useUnifiedManagerStatement ? `Balance: ${fmtMoney(managerStats(selfMgrForSummary.id).undistributed, selfMgrForSummary.countryId || defaultCurCid)}` : "Manager"}</span>
           </div>
           <form class="fund-linear-form" id="formDist">
             <div class="fl-line-1">
               <div class="form-field fl-wide">
-                <label title="Supervisor">Supervisor <span class="req">*</span></label>
+                <label title="${useUnifiedManagerStatement ? "From Account" : "Supervisor"}">${useUnifiedManagerStatement ? "From Account" : "Supervisor"} <span class="req">*</span></label>
                 <select id="distMgr" ${(ui.role === "manager" || (ui.role === "reporting_manager" && Boolean(rmLinkedMgr))) ? "disabled" : ""}>
                   ${distSupervisors.map(m => {
                     const ms = managerStats(m.id);
-                    return `<option value="${escHtml(m.id)}" ${m.id === defaultDistMgrId ? "selected" : ""}>${escHtml(m.name)} — ${escHtml(getTeam(m.teamId)?.name || "")} (Pool: ${fmtMoney(ms.undistributed, m.countryId)})</option>`;
+                    const lbl = useUnifiedManagerStatement
+                      ? `${m.name} — Combined Promo A/C (Avail: ${fmtMoney(ms.undistributed, m.countryId)})`
+                      : `${m.name} — ${getTeam(m.teamId)?.name || ""} (Pool: ${fmtMoney(ms.undistributed, m.countryId)})`;
+                    return `<option value="${escHtml(m.id)}" ${m.id === defaultDistMgrId ? "selected" : ""}>${escHtml(lbl)}</option>`;
                   }).join("")}
                 </select>
               </div>
@@ -10251,7 +11178,7 @@ import {
         <td class="text-right num fw-700">${fmtMoney(x.amount, x.countryId)}</td>
         ${isAdmin ? `<td class="text-right"><button type="button" class="btn btn-ghost btn-sm" data-del-fund-type="${escHtml(x.type)}" data-del-fund-id="${escHtml(x.id)}" style="color:var(--rose);">Delete</button></td>` : ""}
       </tr>`;
-      }).join("") : `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty-state">No fund transactions recorded.</td></tr>`;
+      }).join("") + `<tr class="table-total-row"><td colspan="8">TOTAL (${rows.length})</td><td class="text-right num">${fmtMoney(total, refCur)}</td>${isAdmin ? `<td></td>` : ""}</tr>` : `<tr><td colspan="${isAdmin ? 10 : 9}" class="empty-state">No fund transactions recorded.</td></tr>`;
       tbody.querySelectorAll("[data-view-fund-proof]").forEach(b => {
         b.onclick = () => {
           const [ftype, fid] = String(b.dataset.viewFundProof || "").split(":");
@@ -10854,7 +11781,7 @@ import {
     const rmOwnActivities = showOwnActsTable
       ? state.activities.filter(a => a.repId === rep.id && a.status !== "draft").sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
       : [];
-    const submitCustAgencies = ui.role !== "admin"
+    const submitCustAgencies = (ui.role !== "admin" && !rep.isManagerPool)
       ? (state.agencies || []).filter(ag => isAgencyCustodianForUser(ag, ag.name, ui.role, ui.actorId))
       : [];
     const submitCustAvail = submitCustAgencies.reduce((s, ag) => s + Math.max(0, agencyStats(ag.id).remaining), 0);
@@ -11154,6 +12081,7 @@ import {
                   <td class="text-right"><button type="button" class="btn btn-secondary btn-sm" data-rm-own-act="${escHtml(a.id)}">View Report</button></td>
                 </tr>`;
               }).join("") : `<tr><td colspan="6" class="empty-state">${ui.role === "rep" ? "No activities submitted yet." : "No activities submitted yet against your own funds."}</td></tr>`}
+              ${rmOwnActivities.length ? `<tr class="table-total-row"><td colspan="3">TOTAL (${rmOwnActivities.length})</td><td class="text-right num">${fmtMoney(rmOwnActivities.filter(a => a.status !== "rejected").reduce((s, a) => s + Number(a.amount || 0), 0), rep.countryId)}</td><td colspan="2"></td></tr>` : ""}
             </tbody>
           </table>
         </div>
@@ -11271,7 +12199,7 @@ import {
             <button type="button" class="btn btn-ghost btn-sm" data-del-draft="${escHtml(d.id)}" style="color:var(--rose);">Delete</button>
           </td>
         </tr>`;
-      }).join("");
+      }).join("") + (list.length ? `<tr class="table-total-row"><td colspan="4">TOTAL (${list.length})</td><td class="text-right num">${fmtMoney(list.reduce((s, d) => s + Number(d.amount || 0), 0), rep.countryId)}</td><td colspan="3"></td></tr>` : "");
       tbody.querySelectorAll("[data-load-draft]").forEach(b => { b.onclick = () => loadDraftIntoForm(b.dataset.loadDraft); });
       tbody.querySelectorAll("[data-del-draft]").forEach(b => { b.onclick = () => deleteDraftById(b.dataset.delDraft); });
       if (currentLang === "fr") translateDomToFrench(tbody);
@@ -11986,7 +12914,9 @@ import {
       const availBeforeSub = directCustAg ? agencyStats(directCustAg.id).remaining : repStats(r.id).available;
       const fundingLabelSub = directCustAg
         ? `${r.name} Promo A/C Funds received from Micro Labs HO`
-        : `${r.name} Promo A/C Funds received from Agency`;
+        : r.isManagerPool
+          ? `${r.name} — Combined Promo A/C`
+          : `${r.name} Promo A/C Funds received from Agency`;
       const rcPreview = getRepReportingChain(r);
       const approverPreview = (ui.role === "manager" || ui.role === "reporting_manager")
         ? (rcPreview.l2?.name || rcPreview.l3?.name || "Reporting Manager → Finance")
@@ -12730,7 +13660,7 @@ import {
             hq = (document.getElementById(`${pfx}OrgHq`)?.value || "").trim();
             reportingTo = (document.getElementById(`${pfx}OrgReportingTo`)?.value || "").trim();
           }
-        } else if (info.role === "manager" && info.actor && email !== info.actor.email) {
+        } else if (info.role === "manager" && info.actor && email !== info.actor.email && !isSecureAuthMode()) {
           info.actor.email = email;
           orgChanged = true;
         }
@@ -12780,11 +13710,28 @@ import {
         const confPw = document.getElementById(`${pfx}ConfPass`).value;
         if (newPw.length < 6) return toast("Password must be at least 6 characters.", "error");
         if (newPw !== confPw) return toast("New passwords do not match.", "error");
-        const entry = state.appLogins?.[info.key];
-        if (!entry) return;
+        const sess = getActiveSession();
         const btn = document.getElementById(`${pfx}ChangePassBtn`);
         btn.disabled = true;
         try {
+          if (sess?.kind === "firebase_app" && auth?.currentUser) {
+            try {
+              const cred = EmailAuthProvider.credential(auth.currentUser.email, curPw);
+              await reauthenticateWithCredential(auth.currentUser, cred);
+            } catch (authErr) {
+              return toast("Current password is incorrect.", "error");
+            }
+            if (curPw === newPw) return toast("New password must be different from current password.", "error");
+            await updatePassword(auth.currentUser, newPw);
+            const today = new Date().toISOString().slice(0, 10);
+            await updateDoc(doc(db, "users", auth.currentUser.uid), { mustChangePassword: false, updatedAt: today });
+            if (fbUserDoc) { fbUserDoc.mustChangePassword = false; fbUserDoc.updatedAt = today; }
+            pwForm.reset();
+            toast("Password updated successfully!");
+            return;
+          }
+          const entry = state.appLogins?.[info.key];
+          if (!entry) return toast("Account not found.", "error");
           const ok = await verifyPassword(curPw, entry.salt, entry.hash);
           if (!ok) return toast("Current password is incorrect.", "error");
           const salt = randomHex(16);
@@ -12794,9 +13741,11 @@ import {
           entry.pwdVersion = (Number(entry.pwdVersion) || 1) + 1;
           entry.updatedAt = new Date().toISOString().slice(0, 10);
           saveAppSession({ ...appSession, pwdVersion: entry.pwdVersion });
-          await persistOrgConfig();
+          await persistOrgConfig({ throwOnError: true });
           pwForm.reset();
           toast("Password updated successfully!");
+        } catch (err) {
+          toast(`Password update failed: ${err?.message || err}`, "error");
         } finally {
           btn.disabled = false;
         }
@@ -13525,6 +14474,20 @@ import {
             </div>
           </form>
 
+          <div style="padding:12px; border:1px solid ${state.securityMode === "firebase_auth_v1" ? "#86efac" : "#f5b7be"}; background:${state.securityMode === "firebase_auth_v1" ? "#f0fdf4" : "#fef2f3"}; border-radius:8px; margin-bottom:14px;">
+            <div class="flex-between" style="flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+              <div class="small fw-700" style="color:${state.securityMode === "firebase_auth_v1" ? "#166534" : "#c8102e"};">Database Security &amp; Firebase Auth</div>
+              <span class="badge ${state.securityMode === "firebase_auth_v1" ? "badge-approved" : "badge-rose"}">${state.securityMode === "firebase_auth_v1" ? "Secured (Firebase Auth Active)" : "Upgrade Ready (Legacy Mode)"}</span>
+            </div>
+            <div class="small muted" style="margin-bottom:10px;">${state.securityMode === "firebase_auth_v1"
+              ? "Employee IDs authenticate via Firebase Auth, confidential EUR prices live in a protected document, and password hashes are stripped from shared org config. Remember to publish the Firestore Security Rules below in Firebase Console."
+              : "Move all logins to real Firebase Auth (Employee IDs stay unchanged), fix concurrent Day-1 password overwrites, isolate confidential EUR prices, and strip legacy password hashes from shared config/org."}</div>
+            <div class="flex-center" style="flex-wrap:wrap; gap:8px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btnOpenSecurityMigration">${state.securityMode === "firebase_auth_v1" ? "Sync / Verify Auth Migration" : "Upgrade Logins &amp; Split EUR Pricing (1-Click)"}</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCopyFirestoreRules">Copy Firestore Security Rules</button>
+            </div>
+          </div>
+
           <form id="formCreateLogin" style="padding:12px; border:1px solid #b8ccf4; background:#f7f9fc; border-radius:8px; margin-bottom:14px;">
             <div class="flex-between" style="flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <div class="small fw-700" style="color:var(--primary-text);">1-Click Create Single Login ID &amp; Password</div>
@@ -14013,6 +14976,7 @@ import {
         confirmLabel: "Yes, Clear All",
         onConfirm: async () => {
           state.products = [];
+          await persistConfidentialPricing();
           await persistOrgConfig();
           toast("Products list cleared.", "warn");
           render();
@@ -14050,6 +15014,7 @@ import {
           const val = Number(inp.value);
           if (!Number.isFinite(val) || val < 0) return toast("Enter a valid EUR price.", "error");
           prod.unitPriceEur = val;
+          await persistConfidentialPricing();
           await persistOrgConfig();
           toast(`Updated ${prod.name} (${fmtEur(val)}).`);
         };
@@ -14065,6 +15030,7 @@ import {
             confirmLabel: "Confirm Delete",
             onConfirm: async () => {
               state.products = (state.products || []).filter(x => x.id !== pid);
+              await persistConfidentialPricing();
               await persistOrgConfig();
               renderMasterProdRows();
               toast("Product removed.");
@@ -14093,6 +15059,7 @@ import {
         });
         state.products = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
       }
+      await persistConfidentialPricing();
       await persistOrgConfig();
       toast(`Saved ${state.products.length} products!`);
       render();
@@ -14113,6 +15080,7 @@ import {
         state.products.sort((a, b) => a.name.localeCompare(b.name));
         toast(`Added ${name} (${fmtEur(price)}).`);
       }
+      await persistConfidentialPricing();
       await persistOrgConfig();
       render();
     };
@@ -16092,6 +17060,225 @@ import {
       btnGenPass.onclick = () => { clPass.value = generateStrongPassword(); };
     }
 
+    // ---- Security Upgrade: Copy Firestore Rules & 1-Click Migration to Firebase Auth ----
+    const btnCopyRules = document.getElementById("btnCopyFirestoreRules");
+    if (btnCopyRules) {
+      btnCopyRules.onclick = async () => {
+        const rulesText = getFirestoreRulesText();
+        let copied = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(rulesText);
+            copied = true;
+          }
+        } catch (e) { /* fallback modal below */ }
+        if (copied) toast("Firestore Security Rules copied to clipboard! Paste in Firebase Console → Firestore Database → Rules → Publish.");
+        openModal(
+          "Firestore Security Rules (Copy & Publish)",
+          `<div class="notice" style="margin-bottom:10px;">
+            <div>${copied ? "<strong>✓ Copied to clipboard!</strong> " : ""}Open <strong>Firebase Console → mllexpapp → Build → Firestore Database → Rules</strong>, replace the existing rules with the text below, and click <strong>Publish</strong>.</div>
+          </div>
+          <textarea id="rulesCopyBox" readonly style="width:100%; height:290px; font-family:monospace; font-size:11.5px; padding:10px; border:1px solid var(--border-strong); border-radius:8px; background:#f8fafc;">${escHtml(rulesText)}</textarea>`,
+          `<button type="button" class="btn btn-secondary" id="btnRulesSelectCopy">Copy Again</button>
+           <button type="button" class="btn btn-primary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Done</button>`,
+          true
+        );
+        const bc = document.getElementById("btnRulesSelectCopy");
+        if (bc) bc.onclick = async () => {
+          const box = document.getElementById("rulesCopyBox");
+          if (box) { box.focus(); box.select(); }
+          try { await navigator.clipboard.writeText(rulesText); toast("Copied rules!"); }
+          catch (e) { try { document.execCommand("copy"); toast("Copied rules!"); } catch (e2) { /* manual */ } }
+        };
+      };
+    }
+
+    const btnSecMig = document.getElementById("btnOpenSecurityMigration");
+    if (btnSecMig) {
+      btnSecMig.onclick = () => {
+        const allEntries = Object.entries(state.appLogins || {});
+        const pendingCount = allEntries.filter(([, v]) => v && !(v.fbUid && v.authEmail)).length;
+        const hasAdminEntry = Boolean(state.appLogins?.["admin"]);
+        openModal(
+          "Upgrade Logins to Firebase Auth & Isolate EUR Pricing",
+          `<div class="notice warn" style="margin-bottom:12px;">
+            <div>This safe, repeatable 1-click upgrade:<br/>
+            <strong>1.</strong> Links every Employee Login ID to a real <strong>Firebase Auth</strong> account (Login IDs stay identical).<br/>
+            <strong>2.</strong> Moves <strong>Confidential EUR prices</strong> into a Leadership/Finance-only doc (<code>config/confidentialPricing</code>).<br/>
+            <strong>3.</strong> Strips old password hashes (<code>salt</code>/<code>hash</code>) from shared <code>config/org</code>.<br/>
+            <strong>4.</strong> Downloads a one-time CSV of the temporary passwords.</div>
+          </div>
+          <div class="small muted" style="margin-bottom:12px;">Found <strong>${allEntries.length}</strong> total login(s) — <strong>${pendingCount}</strong> need Firebase Auth setup.</div>
+          ${hasAdminEntry && !(state.appLogins.admin.fbUid && state.appLogins.admin.authEmail) ? `
+            <div class="form-field" style="margin-bottom:10px;">
+              <label>Admin Password (for Login ID: <code>admin</code>, min 6 chars) <span class="req">*</span></label>
+              <div class="flex-center" style="gap:6px;">
+                <input type="password" id="migAdminPass" minlength="6" required placeholder="Enter your desired Admin password" style="flex:1;" />
+                <button type="button" class="btn btn-secondary btn-sm" id="btnToggleMigAdm">Show</button>
+              </div>
+            </div>` : ""}
+          <div class="form-field" style="margin-bottom:10px;">
+            <label>Standard Temporary Password for Unmigrated Employees (min 6 chars) <span class="req">*</span></label>
+            <input type="text" id="migStdPass" value="${escHtml(getDefaultTempPassword())}" minlength="6" style="font-family:monospace;" />
+          </div>
+          <label class="flex-center small muted" style="gap:6px; margin-bottom:6px; cursor:pointer;">
+            <input type="checkbox" id="migForceChange" checked />
+            <span>Require non-Admin users to change temporary password on first login</span>
+          </label>
+          <label class="flex-center small muted" style="gap:6px; margin-bottom:6px; cursor:pointer;">
+            <input type="checkbox" id="migSplitEur" checked />
+            <span>Move Confidential EUR product prices into <code>config/confidentialPricing</code></span>
+          </label>
+          <label class="flex-center small muted" style="gap:6px; margin-bottom:12px; cursor:pointer;">
+            <input type="checkbox" id="migStripOrg" checked />
+            <span>Strip legacy password hashes (<code>salt</code>/<code>hash</code>) from shared <code>config/org</code></span>
+          </label>
+          <div id="migProgress" class="small fw-600" style="color:var(--primary); min-height:20px;"></div>
+          <div id="migError" class="small" style="color:var(--rose); margin-top:6px; display:none;"></div>`,
+          `<button type="button" class="btn btn-secondary" onclick="document.getElementById('modalBackdrop').classList.remove('open'); document.getElementById('modalBox').classList.remove('modal-wide');">Cancel</button>
+           <button type="button" class="btn btn-primary" id="btnRunSecurityMigration">Run Upgrade Now</button>`,
+          true
+        );
+        bindPasswordToggle("btnToggleMigAdm", "migAdminPass");
+        const btnRunMig = document.getElementById("btnRunSecurityMigration");
+        if (btnRunMig) btnRunMig.onclick = async () => {
+          const progEl = document.getElementById("migProgress");
+          const errEl = document.getElementById("migError");
+          const admPassEl = document.getElementById("migAdminPass");
+          const admPw = admPassEl ? admPassEl.value : "";
+          const stdPw = (document.getElementById("migStdPass")?.value || "").trim();
+          const forceChg = Boolean(document.getElementById("migForceChange")?.checked);
+          const splitEur = Boolean(document.getElementById("migSplitEur")?.checked);
+          const stripOrg = Boolean(document.getElementById("migStripOrg")?.checked);
+          errEl.style.display = "none";
+
+          if (admPassEl && admPw.length < 6) {
+            errEl.textContent = "Admin password must be at least 6 characters.";
+            errEl.style.display = "block";
+            return;
+          }
+          if (pendingCount > 0 && stdPw.length < 6) {
+            errEl.textContent = "Standard temporary password must be at least 6 characters.";
+            errEl.style.display = "block";
+            return;
+          }
+          if (!db || !auth || cloudStatus !== "live") {
+            errEl.textContent = "Firebase is not connected. Check internet and retry.";
+            errEl.style.display = "block";
+            return;
+          }
+
+          btnRunMig.disabled = true;
+          signInInProgress = true;
+          const today = new Date().toISOString().slice(0, 10);
+          const csvLines = [["LoginID", "Role", "TempPassword", "MustChangeOnFirstLogin", "AuthEmail", "Status"].map(csvCell).join(",")];
+          try {
+            // 1. Migrate admin first and sign main session straight into Firebase Auth
+            const entries = Object.entries(state.appLogins || {});
+            const adminPair = entries.find(([k]) => k === "admin");
+            if (adminPair && !(adminPair[1].fbUid && adminPair[1].authEmail)) {
+              const [ak, av] = adminPair;
+              progEl.textContent = "Creating secure Firebase Auth account for admin…";
+              const res = await createVersionedFirebaseUser(ak, admPw, Number(av.authVersion) || 1);
+              await syncUserAuthDocs({
+                loginKey: ak, loginId: av.loginId || "admin", role: "admin", actorId: null,
+                active: av.active !== false, mustChangePassword: false,
+                uid: res.uid, authEmail: res.authEmail, authVersion: res.authVersion
+              });
+              av.fbUid = res.uid; av.authEmail = res.authEmail; av.authVersion = res.authVersion;
+              av.mustChangePassword = false; av.updatedAt = today;
+              delete av.salt; delete av.hash;
+              const cred = await signInWithEmailAndPassword(auth, res.authEmail, admPw);
+              authUser = cred.user; lastSyncedUid = cred.user.uid;
+              fbUserDoc = { uid: res.uid, loginKey: ak, loginId: av.loginId || "admin", role: "admin", actorId: null, active: av.active !== false, mustChangePassword: false, authEmail: res.authEmail, authVersion: res.authVersion };
+              clearAppSession();
+              csvLines.push([av.loginId || "admin", "admin", "(your chosen admin password)", "No", res.authEmail, "Migrated"].map(csvCell).join(","));
+            }
+
+            // Write hashed Admin recovery email lookup entry (never stores plaintext email)
+            const recEmails = new Set([ADMIN_RECOVERY_ROOT]);
+            if (state.adminRecoveryEmail) recEmails.add(state.adminRecoveryEmail.trim().toLowerCase());
+            for (const em of recEmails) {
+              if (!em || !em.includes("@")) continue;
+              await setDoc(doc(db, "authLookup", `rec_${sha256PureJs(em)}`), { type: "admin_recovery", active: true, updatedAt: today });
+            }
+
+            // 2. Migrate all remaining logins politely (120ms spacing avoids rate limits)
+            const others = entries.filter(([k]) => k !== "admin");
+            for (let i = 0; i < others.length; i++) {
+              const [k, v] = others[i];
+              if (!v) continue;
+              if (v.fbUid && v.authEmail) {
+                csvLines.push([v.loginId || k, v.role, "(already migrated)", v.mustChangePassword ? "Yes" : "No", v.authEmail, "Skipped"].map(csvCell).join(","));
+                continue;
+              }
+              progEl.textContent = `Migrating ${i + 1} / ${others.length}: ${v.loginId || k}…`;
+              const mustChg = v.role === "admin" ? false : (v.mustChangePassword === false ? false : forceChg);
+              const res = await createVersionedFirebaseUser(k, stdPw, Number(v.authVersion) || 1);
+              await syncUserAuthDocs({
+                loginKey: k, loginId: v.loginId || k, role: v.role, actorId: v.actorId || null,
+                active: v.active !== false, mustChangePassword: mustChg,
+                uid: res.uid, authEmail: res.authEmail, authVersion: res.authVersion
+              });
+              v.fbUid = res.uid; v.authEmail = res.authEmail; v.authVersion = res.authVersion;
+              v.mustChangePassword = mustChg; v.updatedAt = today;
+              delete v.salt; delete v.hash;
+              csvLines.push([v.loginId || k, v.role, stdPw, mustChg ? "Yes" : "No", res.authEmail, "Migrated"].map(csvCell).join(","));
+              await new Promise(r => setTimeout(r, 120));
+            }
+
+            // 3. Save clean Admin login directory (no salt/hash)
+            progEl.textContent = "Saving protected Admin login directory…";
+            await persistAdminLogins({ throwOnError: true });
+
+            // 4. Split confidential EUR product prices out of config/org
+            if (splitEur) {
+              progEl.textContent = "Isolating Confidential EUR product prices…";
+              await persistConfidentialPricing({ throwOnError: true });
+            }
+
+            // 5. Strip legacy hashes & unitPriceEur from shared config/org (preserving approvalConfig/approvers!)
+            state.securityMode = "firebase_auth_v1";
+            if (stripOrg) {
+              progEl.textContent = "Removing legacy password hashes from config/org…";
+              const patch = { appLogins: {}, securityMode: "firebase_auth_v1" };
+              if (splitEur) {
+                patch.products = (state.products || []).map(p => ({ id: p.id, name: p.name }));
+              }
+              await updateDoc(doc(db, "config", "org"), patch);
+            } else {
+              await persistOrgConfig({ throwOnError: true });
+            }
+
+            saveState();
+            const fname = `microlabs_crm_migrated_logins_${today}.csv`;
+            downloadCsvFile(csvLines, fname);
+            progEl.textContent = "✓ Upgrade complete! Now test Admin & 1 Rep login, then publish Firestore Rules.";
+            toast(`Firebase Auth upgrade complete! Downloaded ${fname}`);
+            const foot = document.getElementById("modalFoot");
+            if (foot) {
+              foot.innerHTML = `<button type="button" class="btn btn-secondary" id="btnMigDlAgain">Download CSV Again</button>
+                <button type="button" class="btn btn-primary" id="btnMigCopyAndDone">Copy Rules &amp; Close</button>`;
+              document.getElementById("btnMigDlAgain").onclick = () => downloadCsvFile(csvLines, fname);
+              document.getElementById("btnMigCopyAndDone").onclick = async () => {
+                try { await navigator.clipboard.writeText(getFirestoreRulesText()); toast("Firestore rules copied! Paste in Firebase Console → Rules → Publish."); } catch (e) { /* ignore */ }
+                closeModal();
+                attachRealtimeListeners();
+                render();
+              };
+            }
+          } catch (err) {
+            errEl.textContent = `Upgrade paused at error: ${err?.message || err}. Already-migrated users are saved — fix the issue and click Run Upgrade Now again to resume safely.`;
+            errEl.style.display = "block";
+            btnRunMig.disabled = false;
+            btnRunMig.textContent = "Resume Upgrade";
+          } finally {
+            signInInProgress = false;
+          }
+        };
+      };
+    }
+
     const formCreateLogin = document.getElementById("formCreateLogin");
     if (formCreateLogin) {
       formCreateLogin.onsubmit = async e => {
@@ -16116,22 +17303,31 @@ import {
         submitBtn.disabled = true;
         submitBtn.textContent = "Creating…";
         try {
-          const salt = randomHex(16);
-          const hash = await hashPassword(pass, salt);
           if (!state.appLogins) state.appLogins = {};
           const mustChange = Boolean(document.getElementById("chkClForceChange")?.checked);
-          state.appLogins[key] = {
-            loginId: displayId,
-            role,
-            actorId,
-            active: true,
-            salt,
-            hash,
-            pwdVersion: 1,
-            mustChangePassword: mustChange,
-            updatedAt: new Date().toISOString().slice(0, 10)
-          };
-          await persistOrgConfig();
+          const today = new Date().toISOString().slice(0, 10);
+          if (isSecureAuthMode() && db && auth) {
+            const res = await createVersionedFirebaseUser(key, pass, 1);
+            await syncUserAuthDocs({
+              loginKey: key, loginId: displayId, role, actorId,
+              active: true, mustChangePassword: mustChange,
+              uid: res.uid, authEmail: res.authEmail, authVersion: res.authVersion
+            });
+            state.appLogins[key] = {
+              loginId: displayId, role, actorId, active: true,
+              fbUid: res.uid, authEmail: res.authEmail, authVersion: res.authVersion,
+              mustChangePassword: mustChange, updatedAt: today
+            };
+            await persistAdminLogins({ throwOnError: true });
+          } else {
+            const salt = randomHex(16);
+            const hash = await hashPassword(pass, salt);
+            state.appLogins[key] = {
+              loginId: displayId, role, actorId, active: true,
+              salt, hash, pwdVersion: 1, mustChangePassword: mustChange, updatedAt: today
+            };
+            await persistOrgConfig({ throwOnError: true });
+          }
           const who = role === "manager" ? (getManager(actorId)?.name || actorId)
                     : role === "reporting_manager" ? (getReportingManager(actorId)?.name || actorId)
                     : role === "rep" ? (getRep(actorId)?.name || actorId)
@@ -16140,7 +17336,7 @@ import {
           render();
           showCredentialModal(
             "Login Created — Save These Details",
-            "Login ID & Password saved inside the app and synced to Firebase.",
+            isSecureAuthMode() ? "Secure Firebase Auth login created and synced." : "Login ID & Password saved inside the app and synced to Firebase.",
             { name: who, role, loginId: displayId, password: pass }
           );
         } catch (err) {
@@ -16337,24 +17533,34 @@ import {
 
           for (let i = 0; i < candidates.length; i++) {
             const c = candidates[i];
+            const ck = c.loginId.toLowerCase();
             blProgress.textContent = `Creating ${i + 1} / ${candidates.length}…`;
-            const salt = randomHex(16);
-            const hash = await hashPassword(c.password, salt);
-            state.appLogins[c.loginId.toLowerCase()] = {
-              loginId: c.loginId,
-              role: c.role,
-              actorId: c.actorId,
-              active: true,
-              salt,
-              hash,
-              pwdVersion: 1,
-              mustChangePassword: forceChange,
-              updatedAt: today
-            };
+            if (isSecureAuthMode() && db && auth) {
+              const res = await createVersionedFirebaseUser(ck, c.password, 1);
+              await syncUserAuthDocs({
+                loginKey: ck, loginId: c.loginId, role: c.role, actorId: c.actorId,
+                active: true, mustChangePassword: forceChange,
+                uid: res.uid, authEmail: res.authEmail, authVersion: res.authVersion
+              });
+              state.appLogins[ck] = {
+                loginId: c.loginId, role: c.role, actorId: c.actorId, active: true,
+                fbUid: res.uid, authEmail: res.authEmail, authVersion: res.authVersion,
+                mustChangePassword: forceChange, updatedAt: today
+              };
+              await new Promise(r => setTimeout(r, 120));
+            } else {
+              const salt = randomHex(16);
+              const hash = await hashPassword(c.password, salt);
+              state.appLogins[ck] = {
+                loginId: c.loginId, role: c.role, actorId: c.actorId, active: true,
+                salt, hash, pwdVersion: 1, mustChangePassword: forceChange, updatedAt: today
+              };
+            }
             csvLines.push([c.role, c.country, c.team, c.name, c.loginId, c.password, forceChange ? "Yes" : "No"].map(csvCell).join(","));
           }
 
-          await persistOrgConfig();
+          if (isSecureAuthMode()) await persistAdminLogins({ throwOnError: true });
+          else await persistOrgConfig({ throwOnError: true });
           const fname = `microlabs_crm_logins_${today}.csv`;
           downloadCsvFile(csvLines, fname);
           blProgress.textContent = `Done! Created ${candidates.length} login(s).`;
@@ -16594,7 +17800,19 @@ import {
                 saveAppSession({ ...appSession, loginId: newKey, displayId: newDisplayId });
               }
             }
-            await persistOrgConfig();
+            if (isSecureAuthMode() && entry.fbUid) {
+              await syncUserAuthDocs({
+                loginKey: newKey, loginId: newDisplayId, role: newRole, actorId: newActorId,
+                active: entry.active !== false, mustChangePassword: Boolean(entry.mustChangePassword),
+                uid: entry.fbUid, authEmail: entry.authEmail || "", authVersion: Number(entry.authVersion) || 1
+              });
+              if (newKey !== key) await deleteDocFromCloud("authLookup", key);
+              await persistAdminLogins({ throwOnError: true });
+            } else if (isSecureAuthMode()) {
+              await persistAdminLogins({ throwOnError: true });
+            } else {
+              await persistOrgConfig();
+            }
             closeModal();
             toast(`Updated ${newDisplayId} saved (password unchanged).`);
             render();
@@ -16640,23 +17858,55 @@ import {
             const newPass = document.getElementById("resetNewPass").value;
             if (!newPass || newPass.length < 6) return toast("Password must be at least 6 characters.", "error");
             const forceChange = Boolean(document.getElementById("rpForceChange")?.checked);
-            const salt = randomHex(16);
-            const hash = await hashPassword(newPass, salt);
-            entry.salt = salt;
-            entry.hash = hash;
-            entry.pwdVersion = (Number(entry.pwdVersion) || 1) + 1;
-            entry.mustChangePassword = forceChange;
-            entry.updatedAt = new Date().toISOString().slice(0, 10);
-            if (appSession && appSession.loginId === key) {
-              saveAppSession({ ...appSession, pwdVersion: entry.pwdVersion });
+            const saveBtn = document.getElementById("btnSaveResetPass");
+            saveBtn.disabled = true;
+            try {
+              const today = new Date().toISOString().slice(0, 10);
+              if (isSecureAuthMode() && db && auth) {
+                const oldUid = entry.fbUid || "";
+                const res = await createVersionedFirebaseUser(key, newPass, (Number(entry.authVersion) || 0) + 1);
+                await syncUserAuthDocs({
+                  loginKey: key, loginId: entry.loginId || key, role: entry.role, actorId: entry.actorId || null,
+                  active: entry.active !== false, mustChangePassword: forceChange,
+                  uid: res.uid, authEmail: res.authEmail, authVersion: res.authVersion
+                });
+                if (oldUid && oldUid !== res.uid) {
+                  try { await updateDoc(doc(db, "users", oldUid), { active: false, updatedAt: today }); } catch (e) { /* ignore */ }
+                }
+                entry.fbUid = res.uid;
+                entry.authEmail = res.authEmail;
+                entry.authVersion = res.authVersion;
+                entry.mustChangePassword = forceChange;
+                entry.updatedAt = today;
+                delete entry.salt;
+                delete entry.hash;
+                if (authUser && oldUid && authUser.uid === oldUid) {
+                  fbUserDoc = { uid: res.uid, loginKey: key, loginId: entry.loginId || key, role: entry.role, actorId: entry.actorId || null, active: entry.active !== false, mustChangePassword: forceChange, authEmail: res.authEmail, authVersion: res.authVersion };
+                }
+                await persistAdminLogins({ throwOnError: true });
+              } else {
+                const salt = randomHex(16);
+                const hash = await hashPassword(newPass, salt);
+                entry.salt = salt;
+                entry.hash = hash;
+                entry.pwdVersion = (Number(entry.pwdVersion) || 1) + 1;
+                entry.mustChangePassword = forceChange;
+                entry.updatedAt = today;
+                if (appSession && appSession.loginId === key) {
+                  saveAppSession({ ...appSession, pwdVersion: entry.pwdVersion });
+                }
+                await persistOrgConfig({ throwOnError: true });
+              }
+              renderLoginsTable();
+              showCredentialModal(
+                "Password Reset — Share Privately",
+                "New password saved. Old sessions are now invalidated.",
+                { name: who, role: entry.role, loginId: entry.loginId || key, password: newPass }
+              );
+            } catch (err) {
+              toast(`Reset failed: ${err?.message || err}`, "error");
+              saveBtn.disabled = false;
             }
-            await persistOrgConfig();
-            renderLoginsTable();
-            showCredentialModal(
-              "Password Reset — Share Privately",
-              "New password saved. Old sessions are now signed out.",
-              { name: who, role: entry.role, loginId: entry.loginId || key, password: newPass }
-            );
           };
         };
       });
@@ -16672,7 +17922,15 @@ import {
           }
           entry.active = !disabling;
           entry.updatedAt = new Date().toISOString().slice(0, 10);
-          await persistOrgConfig();
+          if (isSecureAuthMode() && db) {
+            if (entry.fbUid) {
+              try { await updateDoc(doc(db, "users", entry.fbUid), { active: entry.active, updatedAt: entry.updatedAt }); } catch (e) { /* ignore */ }
+            }
+            try { await updateDoc(doc(db, "authLookup", key), { active: entry.active, updatedAt: entry.updatedAt }); } catch (e) { /* ignore */ }
+            await persistAdminLogins({ throwOnError: true });
+          } else {
+            await persistOrgConfig();
+          }
           toast(`${entry.loginId || key} ${disabling ? "disabled" : "enabled"}.`);
           render();
         };
@@ -16693,13 +17951,20 @@ import {
              <button type="button" class="btn btn-rose" id="btnConfirmDelLogin">Delete Login</button>`
           );
           document.getElementById("btnConfirmDelLogin").onclick = async () => {
+            const oldUid = entry.fbUid || "";
             delete state.appLogins[key];
             if (state.profiles && state.profiles[key]) {
               delete state.profiles[key];
               await deleteDocFromCloud("profiles", key);
             }
+            if (isSecureAuthMode() && db) {
+              if (oldUid) await deleteDocFromCloud("users", oldUid);
+              await deleteDocFromCloud("authLookup", key);
+              await persistAdminLogins({ throwOnError: true });
+            } else {
+              await persistOrgConfig();
+            }
             if (appSession && appSession.loginId === key) clearAppSession();
-            await persistOrgConfig();
             closeModal();
             toast(`Deleted login "${entry.loginId || key}".`);
             render();
@@ -16746,15 +18011,21 @@ import {
           confirmLabel: "Yes, Delete Selected",
           onConfirm: async () => {
             for (const k of keys) {
+              const oldUid = state.appLogins[k]?.fbUid || "";
               delete state.appLogins[k];
               if (state.profiles && state.profiles[k]) {
                 delete state.profiles[k];
                 await deleteDocFromCloud("profiles", k);
               }
+              if (isSecureAuthMode() && db) {
+                if (oldUid) await deleteDocFromCloud("users", oldUid);
+                await deleteDocFromCloud("authLookup", k);
+              }
               if (appSession && appSession.loginId === k) clearAppSession();
             }
             selectedLoginKeys.clear();
-            await persistOrgConfig();
+            if (isSecureAuthMode() && db) await persistAdminLogins({ throwOnError: true });
+            else await persistOrgConfig();
             toast(`Deleted ${keys.length} login ID(s).`);
             render();
           }
@@ -16798,11 +18069,27 @@ import {
           if (!state.userRoles) state.userRoles = {};
           state.userRoles[email] = { role: "admin", actorId: null };
           await persistOrgConfig();
+          if (db && fbReadyForWrites) {
+            try {
+              await setDoc(doc(db, "authLookup", `rec_${sha256PureJs(email)}`), {
+                type: "admin_recovery", active: true, updatedAt: new Date().toISOString().slice(0, 10)
+              });
+            } catch (recErr) { /* ignore pre-migration */ }
+          }
           // Ensure a Firebase Auth user exists for this Admin recovery email (without touching current session)
           try {
             const sAuth = getSecondaryAuth();
             if (sAuth) {
-              await createUserWithEmailAndPassword(sAuth, email, generateStrongPassword() + "Aa1!");
+              const cred = await createUserWithEmailAndPassword(sAuth, email, generateStrongPassword() + "Aa1!");
+              if (db && fbReadyForWrites && cred?.user?.uid) {
+                try {
+                  await setDoc(doc(db, "users", cred.user.uid), {
+                    uid: cred.user.uid, loginKey: email, loginId: email,
+                    role: "admin", actorId: null, active: true, mustChangePassword: false,
+                    authEmail: email, authVersion: 1, updatedAt: new Date().toISOString().slice(0, 10)
+                  });
+                } catch (uErr) { /* ignore */ }
+              }
               try { await signOut(sAuth); } catch (soErr) { /* ignore */ }
             }
           } catch (fbErr) {
@@ -17048,7 +18335,7 @@ import {
         const errEl = document.getElementById("fcErrMsg");
         const saveBtn = document.getElementById("btnFcSave");
         errEl.style.display = "none";
-        if (!entry) {
+        if (sess?.kind !== "firebase_app" && !entry) {
           errEl.textContent = "Account not found. Please sign out and sign in again.";
           errEl.style.display = "block";
           return;
@@ -17066,6 +18353,33 @@ import {
         saveBtn.disabled = true;
         saveBtn.textContent = currentLang === "fr" ? "Enregistrement…" : "Saving…";
         try {
+          const today = new Date().toISOString().slice(0, 10);
+          if (sess?.kind === "firebase_app" && auth?.currentUser) {
+            let sameAsTemp = false;
+            try {
+              await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, newPw));
+              sameAsTemp = true;
+            } catch (checkErr) {
+              sameAsTemp = false;
+            }
+            if (sameAsTemp) {
+              errEl.textContent = "Your new private password must be different from your temporary password.";
+              errEl.style.display = "block";
+              return;
+            }
+            await updatePassword(auth.currentUser, newPw);
+            await updateDoc(doc(db, "users", auth.currentUser.uid), {
+              mustChangePassword: false,
+              updatedAt: today
+            });
+            if (fbUserDoc) {
+              fbUserDoc.mustChangePassword = false;
+              fbUserDoc.updatedAt = today;
+            }
+            toast("Private password saved! Welcome to Micro Labs CRM.");
+            render();
+            return;
+          }
           const sameAsTemp = await verifyPassword(newPw, entry.salt, entry.hash);
           if (sameAsTemp) {
             errEl.textContent = "Your new private password must be different from your temporary password.";
@@ -17078,11 +18392,11 @@ import {
           entry.hash = hash;
           entry.pwdVersion = (Number(entry.pwdVersion) || 1) + 1;
           entry.mustChangePassword = false;
-          entry.updatedAt = new Date().toISOString().slice(0, 10);
+          entry.updatedAt = today;
           if (appSession && appSession.loginId === sess.key) {
             saveAppSession({ ...appSession, pwdVersion: entry.pwdVersion });
           }
-          await persistOrgConfig();
+          await persistOrgConfig({ throwOnError: true });
           toast("Private password saved! Welcome to Micro Labs CRM.");
           render();
         } catch (err) {
@@ -17241,21 +18555,48 @@ import {
   if (initSignInBtn) initSignInBtn.onclick = openSignInModal;
 
   if (auth) {
-    onAuthStateChanged(auth, user => {
+    onAuthStateChanged(auth, async user => {
       authUser = user || null;
+      const firstInit = !authInitialized;
+      if (firstInit) resolveAuthInitialized();
+      if (signInInProgress) return;
+      const nextUid = user?.uid || null;
+      if (!user) {
+        fbUserDoc = null;
+        if (lastSyncedUid !== null) {
+          lastSyncedUid = null;
+          clearRealtimeListeners();
+        }
+        applyAuthRoleBinding();
+        render();
+        return;
+      }
+      if (!firstInit && nextUid !== lastSyncedUid) {
+        await initFirebaseSync();
+        return;
+      }
       applyAuthRoleBinding();
       render();
     });
+  } else {
+    resolveAuthInitialized();
   }
 
   async function handleIdleAutoClose() {
     closeModal();
     document.getElementById("drawerBackdrop")?.classList.remove("open");
     closeMobileSidebar();
+    clearRealtimeListeners();
     clearAppSession();
+    fbUserDoc = null;
+    adminLoginsSynced = false;
+    lastSyncedUid = null;
+    confidentialPrices = { pricesById: {}, pricesByName: {} };
     if (auth && authUser) {
       try { await signOut(auth); } catch (e) { /* ignore */ }
+      authUser = null;
     }
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
     idleSignOutNotice = true;
     idleWarnShown = false;
     render();
