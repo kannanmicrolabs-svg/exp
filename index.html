@@ -556,10 +556,13 @@
   .sub-amt-feedback .amt-words-bar { margin-top: 0 !important; flex: 1; min-width: 240px; }
   .sub-subcards-grid {
     display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 12px; margin-top: 12px; align-items: start;
+    min-width: 0; max-width: 100%;
   }
-  .sub-subcard { border-color: #b8ccf4; background: #f7f9fc; }
-  .sub-subcard .card-header { padding: 8px 12px; }
-  .sub-subcard .card-body { padding: 10px 12px; }
+  .sub-subcards-grid > *, .sub-compact-form, .submit-compact-card { min-width: 0; max-width: 100%; }
+  .sub-subcard { border-color: #b8ccf4; background: #f7f9fc; min-width: 0; max-width: 100%; }
+  .sub-subcard .card-header { padding: 8px 12px; min-width: 0; max-width: 100%; }
+  .sub-subcard .card-body { padding: 10px 12px; min-width: 0; max-width: 100%; }
+  .sub-subcard .table-wrap { width: 100%; max-width: 100%; overflow-x: auto; display: block; }
   .sub-subcard table th, .sub-subcard table td { padding: 6px 8px; font-size: 12px; }
   .sub-dr-add-grid {
     display: grid; grid-template-columns: 1.2fr 1fr 1.15fr auto; gap: 7px; align-items: end; margin-bottom: 8px;
@@ -786,6 +789,17 @@
     .mobile-bottom-nav.hidden { display: none !important; }
     .grid-equal { grid-template-columns: 1fr; }
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .kpi-grid .kpi-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    #actorSelect:disabled { display: none !important; }
+    .card, .card-body, .card-header, .table-wrap { max-width: 100%; min-width: 0; }
+    .sub-subcards-grid, .sub-subcards-grid > *, .sub-subcard { min-width: 0; max-width: 100%; width: 100%; }
+    .sub-dr-add-grid button, .sub-prod-add-grid button { width: 100%; height: 42px !important; justify-content: center; }
+    .sub-rep-mob-hide { display: none !important; }
+    .sub-submit-bar { flex-direction: column; align-items: stretch !important; gap: 10px !important; }
+    .sub-submit-btns { width: 100%; flex-direction: column-reverse; align-items: stretch !important; gap: 8px !important; }
+    .sub-submit-btns .btn { width: 100%; min-height: 46px; justify-content: center; font-size: 14px; }
+    .upload-actions { flex-direction: column; align-items: stretch; }
+    .upload-actions .btn { width: 100%; justify-content: center; min-height: 42px; }
     .balance-strip { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; padding: 14px !important; gap: 10px !important; }
     .bal-item strong { font-size: 16px; }
     .approval-grid { grid-template-columns: 1fr; }
@@ -806,7 +820,7 @@
     .combo-item { min-height: 44px; padding: 10px 12px; font-size: 14px; }
     .tabs { overflow-x: auto; max-width: 100%; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
     .tab-btn { min-height: 38px; padding: 7px 12px; white-space: nowrap; flex-shrink: 0; }
-    .content { padding: 12px 12px calc(80px + env(safe-area-inset-bottom, 0px)) 12px; }
+    .content { padding: 10px 10px calc(92px + env(safe-area-inset-bottom, 0px)) 10px; }
     .topbar { padding: 10px 12px; }
     .modal { max-height: 92dvh; }
     .drawer { height: 100dvh; padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -814,13 +828,36 @@
     .toast { width: 100%; }
   }
   @media (max-width: 640px) {
-    .topbar { padding: 9px 12px; gap: 8px; }
-    .page-title { font-size: 15.5px; line-height: 1.25; }
+    .topbar {
+      background: #002654; color: #ffffff; border-bottom: 2px solid #ED2939;
+      padding: 8px 10px; gap: 6px;
+    }
+    .topbar-left { gap: 8px; flex: 1; min-width: 0; }
+    .mobile-menu-btn {
+      background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff; min-height: 34px; padding: 5px 9px !important; font-size: 12px !important;
+    }
+    .page-title { font-size: 15px; line-height: 1.2; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .page-sub { display: none; }
-    .topbar-right { gap: 6px; width: 100%; justify-content: space-between; }
+    .topbar-right { gap: 6px; width: 100%; justify-content: space-between; align-items: center; }
+    .topbar .lang-switcher { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.26); }
+    .topbar .lang-pill { color: #e2eaf6; padding: 4px 8px; font-size: 11px; }
+    .topbar .lang-pill.active { background: #ffffff; color: #002395; }
     .role-switcher { overflow-x: auto; max-width: 100%; }
     .role-pill { padding: 6px 8px; font-size: 11.5px; white-space: nowrap; }
-    .auth-chip { max-width: 155px; padding: 5px 8px; }
+    .auth-chip {
+      max-width: 165px; padding: 4px 8px; font-size: 11.5px;
+      background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.26); color: #ffffff;
+    }
+    #btnAuthSignOut, #btnAuthSignIn {
+      background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.28); color: #ffffff;
+      min-height: 32px; padding: 4px 10px; font-size: 11.5px;
+    }
+    .submit-compact-card .card-header { padding: 10px 12px; }
+    .submit-compact-card .card-body { padding: 12px; }
+    .sub-subcard .card-header { padding: 9px 10px; }
+    .sub-subcard .card-body { padding: 10px; }
+    #subAmount { font-size: 18px !important; font-weight: 700; }
     .filter-bar { padding: 10px 12px; gap: 8px; }
     .filter-group { flex: 1 1 100%; min-width: 0; }
     .card-header { padding: 12px 14px; flex-wrap: wrap; gap: 8px; }
@@ -10279,7 +10316,7 @@ import {
           </div>` : ""}
 
           <div class="sub-grid-top">
-            <div class="form-field">
+            <div class="form-field${ui.role === "rep" ? " sub-rep-mob-hide" : ""}">
               <label>${ui.role === "reporting_manager" ? "Reporting Manager (Own Funds Only)" : ui.role === "manager" ? "Supervisor / Manager (Own Funds Only)" : "Medical Rep / Delegate"} <span class="req">*</span></label>
               <select id="subRep" ${(ui.role === "rep" || isSelfMgrView) ? "disabled" : ""}>
                 ${allowedReps.map(r => {
@@ -10321,11 +10358,11 @@ import {
             </div>
             <div class="form-field">
               <label title="Auto-counts doctors added below; increase if extra attendees joined.">Number of Drs / Participants <span class="req">*</span></label>
-              <input type="number" id="subDrCount" min="0" step="1" value="${escHtml(String(initDrCount))}" title="Auto-counts doctors added below; increase if extra attendees joined." required />
+              <input type="number" id="subDrCount" inputmode="numeric" min="0" step="1" value="${escHtml(String(initDrCount))}" title="Auto-counts doctors added below; increase if extra attendees joined." required />
             </div>
             <div class="form-field">
               <label>Amount Spent (${escHtml(getCountry(rep.countryId)?.currency)}) <span class="req">*</span></label>
-              <input type="number" id="subAmount" min="1" step="any" value="${escHtml(initAmount)}" placeholder="e.g., 50000" required />
+              <input type="number" id="subAmount" inputmode="decimal" min="1" step="any" value="${escHtml(initAmount)}" placeholder="e.g., 50000" required />
             </div>
             <div class="form-field">
               <label>Notes / Objectif</label>
@@ -10441,7 +10478,7 @@ import {
                 <div class="upload-actions">
                   <button type="button" class="btn btn-primary btn-sm" id="btnCamBill">Take Photo (Camera)</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnPickBill">+ Add Photos / PDF</button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btnSampleBill">Use Sample Receipt</button>
+                  ${ui.role === "admin" ? `<button type="button" class="btn btn-ghost btn-sm" id="btnSampleBill">Use Sample Receipt</button>` : ""}
                 </div>
               </div>
 
@@ -10452,20 +10489,20 @@ import {
                 <div class="upload-actions">
                   <button type="button" class="btn btn-primary btn-sm" id="btnCamAct">Take Photo (Camera)</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btnPickAct">+ Add Photos / PDF</button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btnSampleAct">Use Sample Event</button>
+                  ${ui.role === "admin" ? `<button type="button" class="btn btn-ghost btn-sm" id="btnSampleAct">Use Sample Event</button>` : ""}
                 </div>
               </div>
             </div>
             <div class="form-hint" style="margin-top:5px;">Tip: On the free Firebase Spark plan, keep combined file size per activity under ~900 KB (compressed photos are ~50–80 KB each). Enable Firebase Storage for larger multi-page PDFs.</div>
           </div>
 
-          <div class="flex-between" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border); flex-wrap:wrap; gap:8px;">
+          <div class="flex-between sub-submit-bar" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border); flex-wrap:wrap; gap:8px;">
             <div>
               <div class="small muted">Approval Flow: L1 <strong id="valMgrName">${escHtml(getManager(rep.managerId)?.name)}</strong> → L2 <strong id="valL2Name">${escHtml(getRepReportingChain(rep).l2?.name || "2nd Reporting Manager")}</strong> → Finance</div>
               <div class="small muted" style="margin-top:2px;" id="valRmName">${(() => { const rc = getRepReportingChain(rep); return [rc.l2 ? `2nd: ${escHtml(rc.l2.name)}` : "", rc.l3 ? `3rd: ${escHtml(rc.l3.name)}` : ""].filter(Boolean).join(" · "); })()}</div>
               <div class="small muted" style="margin-top:2px;">🔒 Once sent for final approval, the report is permanently locked and cannot be edited.</div>
             </div>
-            <div class="flex-center" style="flex-wrap:wrap; gap:8px;">
+            <div class="flex-center sub-submit-btns" style="flex-wrap:wrap; gap:8px;">
               <button type="button" class="btn btn-secondary" id="btnSaveActDraft">Save Draft (Edit Later)</button>
               <button type="submit" class="btn btn-primary">Send for Final Approval &amp; Deduct Balance</button>
             </div>
@@ -11246,7 +11283,8 @@ import {
       e.target.value = "";
     };
 
-    document.getElementById("btnSampleBill").onclick = () => {
+    const btnSampleBillEl = document.getElementById("btnSampleBill");
+    if (btnSampleBillEl) btnSampleBillEl.onclick = () => {
       if (draftBillFiles.length >= MAX_PROOF_FILES) return toast(`Maximum ${MAX_PROOF_FILES} files reached.`, "warn");
       const r = getRep(subRep.value);
       const amt = Number(subAmount.value || 350);
@@ -11255,7 +11293,8 @@ import {
       renderDraftUploadBoxes();
       scheduleDraftAutoSave();
     };
-    document.getElementById("btnSampleAct").onclick = () => {
+    const btnSampleActEl = document.getElementById("btnSampleAct");
+    if (btnSampleActEl) btnSampleActEl.onclick = () => {
       if (draftActivityFiles.length >= MAX_PROOF_FILES) return toast(`Maximum ${MAX_PROOF_FILES} files reached.`, "warn");
       const url = makeEventSvg(subActivity.value, document.getElementById("subStName").value || "Doctors & Pharmacists", document.getElementById("subDate").value, "#002395", "#002654");
       draftActivityFiles.push({ name: `Sample_Event_${draftActivityFiles.length + 1}.svg`, mimeType: "image/svg+xml", url });
