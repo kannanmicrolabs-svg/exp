@@ -2028,10 +2028,22 @@ import {
     "Draft saved! You can continue editing later before sending for final approval.": "Brouillon enregistré ! Vous pourrez le modifier plus tard avant l'envoi final.",
     "Transfers between Micro Labs HO funds and Agency funds are not permitted. Select the Funding Source directly in Submit CRM Activity.": "Les transferts entre les fonds Micro Labs HO et les fonds Agence ne sont pas autorisés. Choisissez directement la Source de Financement dans Soumettre Activité CRM.",
     "You can only redistribute funds to supervisors within your own reporting scope.": "Vous ne pouvez redistribuer les fonds qu'aux superviseurs de votre périmètre.",
-    "You can only redistribute funds from your own HO Custodian account.": "Vous ne pouvez redistribuer des fonds que depuis votre propre compte Dépositaire HO."
+    "You can only redistribute funds from your own HO Custodian account.": "Vous ne pouvez redistribuer des fonds que depuis votre propre compte Dépositaire HO.",
+    "Own Activity / Pool": "Activités Propres / Fonds",
+    "Own Pool": "Fonds Propre",
+    "Retained Pool": "Fonds Conservé",
+    "Retained Own Pool": "Fonds Propre Conservé",
+    "Allocated to Rep": "Distribué au Délégué",
+    "Transferred to Supervisor": "Transféré au Superviseur",
+    "Managers / Supervisors (Own Activity)": "Managers / Superviseurs (Activités Propres)",
+    "+ Submit Own Activity": "+ Soumettre Mon Activité"
   };
 
   const FR_PATTERNS = [
+    [/^Distribution & Own Activity under (.+) \(Own Pool \+ (\d+) reps\)$/, "Distribution & Activités Propres sous $1 (Fonds Propre + $2 délégués)"],
+    [/^FUND ALLOCATIONS & TRANSFERS \((\d+)\)$/, "ALLOCATIONS & TRANSFERTS DE FONDS ($1)"],
+    [/ — Own Pool$/, " — Fonds Propre"],
+    [/^Manager Own Activity Report — /, "Rapport d'Activités Propres du Manager — "],
     [/^(\d+) managers? · (\d+) countr(y|ies)$/, "$1 manager(s) · $2 pays"],
     [/^([✓●○✕]) L1: Supervisor$/, "$1 N1 : Superviseur"],
     [/^([✓●○✕]) L2: 2nd Reporting$/, "$1 N2 : 2ème Responsable"],
@@ -5112,6 +5124,16 @@ import {
         }
       });
     }
+    if (role === "reporting_manager" && selfMgr) {
+      mgrIds.add(selfMgr.id);
+      if (selfMgr.teamId) teamIds.add(selfMgr.teamId);
+      state.reps.forEach(r => {
+        if (r.managerId === selfMgr.id && !(selfRep && r.id === selfRep.id)) {
+          repIds.add(r.id);
+          if (r.teamId) teamIds.add(r.teamId);
+        }
+      });
+    }
     return { countryIds, teamIds, mgrIds, repIds };
   }
 
@@ -5726,10 +5748,11 @@ import {
 
     if ((ui.role === "manager" || ui.role === "reporting_manager") && ui.actorId) {
       const sc = getScopedOrgSets(ui.role, ui.actorId);
+      const selfAcc = ui.role === "reporting_manager" ? getSelfSubmitAccount("reporting_manager", ui.actorId) : null;
       teams = teams.filter(t => sc.teamIds.has(t.id));
       managers = managers.filter(m => sc.mgrIds.has(m.id));
       reps = reps.filter(r => sc.repIds.has(r.id));
-      activities = activities.filter(a => sc.mgrIds.has(a.managerId) || sc.repIds.has(a.repId));
+      activities = activities.filter(a => sc.mgrIds.has(a.managerId) || sc.repIds.has(a.repId) || (selfAcc && a.repId === selfAcc.id));
     } else if (ui.role === "rep" && ui.actorId) {
       const r = getRep(ui.actorId);
       if (r) {
@@ -5757,9 +5780,17 @@ import {
       reps = reps.filter(r => r.managerId === ui.drillManager);
       activities = activities.filter(a => a.managerId === ui.drillManager);
     }
+    const isDrillMgrPool = ui.drillRep !== "all" && typeof ui.drillRep === "string" && ui.drillRep.startsWith("mgr:");
     if (ui.drillRep !== "all") {
-      reps = reps.filter(r => r.id === ui.drillRep);
-      activities = activities.filter(a => a.repId === ui.drillRep);
+      if (isDrillMgrPool) {
+        const dmId = ui.drillRep.slice(4);
+        managers = managers.filter(m => m.id === dmId);
+        reps = [];
+        activities = activities.filter(a => a.repId === ui.drillRep);
+      } else {
+        reps = reps.filter(r => r.id === ui.drillRep);
+        activities = activities.filter(a => a.repId === ui.drillRep);
+      }
     }
     if (ui.drillActivity !== "all") {
       activities = activities.filter(a => a.activityType === ui.drillActivity);
@@ -5780,7 +5811,9 @@ import {
       .reduce((s, d) => s + Number(d.amount || 0), 0);
     const rawGiven = state.allocations.filter(a => mgrIds.has(a.managerId) && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
     const given = rawGiven - internalTransfers + directCustodianToRep;
-    const distributed = state.distributions.filter(d => repIds.has(d.repId) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + d.amount, 0);
+    const distributed = isDrillMgrPool
+      ? state.distributions.filter(d => mgrIds.has(d.managerId) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + d.amount, 0)
+      : state.distributions.filter(d => repIds.has(d.repId) && (!periodOn || upToPeriodEnd(d.date))).reduce((s, d) => s + d.amount, 0);
     const approved = activities.filter(a => a.status === "approved").reduce((s, a) => s + a.amount, 0);
     const pending = activities.filter(a => a.status === "pending").reduce((s, a) => s + a.amount, 0);
     const allMgrOwnApproved = state.activities.filter(a => typeof a.repId === "string" && a.repId.startsWith("mgr:") && mgrIds.has(a.repId.slice(4)) && a.status === "approved" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
@@ -5788,7 +5821,9 @@ import {
     const undistributed = given - externalTransferredOut - distributed - allMgrOwnApproved - allMgrOwnPending;
     const allRepApproved = state.activities.filter(a => repIds.has(a.repId) && a.status === "approved" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
     const allRepPending = state.activities.filter(a => repIds.has(a.repId) && a.status === "pending" && (!periodOn || upToPeriodEnd(a.date))).reduce((s, a) => s + a.amount, 0);
-    const finalBalance = given - externalTransferredOut - allRepApproved - allRepPending - allMgrOwnApproved - allMgrOwnPending;
+    const finalBalance = isDrillMgrPool
+      ? undistributed
+      : (given - externalTransferredOut - allRepApproved - allRepPending - allMgrOwnApproved - allMgrOwnPending);
 
     return { teams, managers, reps, activities, given, distributed, undistributed, approved, pending, finalBalance };
   }
@@ -6624,11 +6659,12 @@ import {
   async function emailRepSummaryToManager(rep, acts) {
     if (!rep) return;
     const m = getManager(rep.managerId);
+    const rmTarget = rep.isManagerPool ? getReportingManagerForSupervisor(rep.managerId) : null;
     const t = getTeam(rep.teamId);
     const c = getCountry(rep.countryId);
     const rs = repStats(rep.id);
-    const mgrName = m?.name || "Manager";
-    const toEmail = String(m?.email || "").trim();
+    const mgrName = rmTarget?.name || m?.name || "Manager";
+    const toEmail = String(rmTarget?.email || m?.email || "").trim();
     const sorted = (acts || []).slice().sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")));
     const shown = sorted.slice(0, 10);
     const subject = `[CRM Activity Summary] ${rep.name} (${rep.code}) — ${sorted.length} Activities`;
@@ -6961,53 +6997,117 @@ import {
   function openRepDrawer(repId) {
     const rep = getRep(repId);
     if (!rep) return;
+    const isMgrPool = Boolean(rep.isManagerPool);
+    const mgrId = isMgrPool ? rep.managerId : null;
+    const rm = isMgrPool ? getReportingManagerForSupervisor(mgrId) : null;
     const c = getCountry(rep.countryId);
     const t = getTeam(rep.teamId);
     const m = getManager(rep.managerId);
     const periodOn = hasPeriodFilter();
     const rs = repStats(rep.id, true);
     const acts = state.activities.filter(a => a.repId === rep.id && a.status !== "draft" && (!periodOn || inPeriod(a.date))).sort((a, b) => b.date.localeCompare(a.date));
-    const funds = state.distributions.filter(d => d.repId === rep.id && (!periodOn || upToPeriodEnd(d.date))).sort((a, b) => b.date.localeCompare(a.date));
-    const repsLogs = state.repReports.filter(d => d.repId === rep.id && (!periodOn || upToPeriodEnd(d.date))).sort((a, b) => b.date.localeCompare(a.date));
+    const funds = isMgrPool ? [] : state.distributions.filter(d => d.repId === rep.id && (!periodOn || upToPeriodEnd(d.date))).sort((a, b) => b.date.localeCompare(a.date));
+    const repsLogs = isMgrPool ? [] : state.repReports.filter(d => d.repId === rep.id && (!periodOn || upToPeriodEnd(d.date))).sort((a, b) => b.date.localeCompare(a.date));
+    const mgrLedgerRows = isMgrPool ? (() => {
+      const rows = [];
+      (state.allocations || []).filter(a => a.managerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).forEach(a => {
+        const src = a.fromManagerId
+          ? (getManager(a.fromManagerId)?.name || "Supervisor")
+          : (a.agencyName || getAgency(a.agencyId)?.name || "Micro Labs HO");
+        rows.push({
+          date: a.date || "",
+          month: fundEntryMonth(a),
+          source: src,
+          ref: `${a.id}${a.note ? " · " + a.note : ""}`,
+          amount: Number(a.amount || 0),
+          isOut: false,
+          proofKey: a.proofFile?.url ? `alloc:${a.id}` : "",
+          proofFile: a.proofFile || null
+        });
+      });
+      (state.distributions || []).filter(d => d.managerId === mgrId && (!periodOn || upToPeriodEnd(d.date))).forEach(d => {
+        const toName = getRep(d.repId)?.name || d.repId;
+        rows.push({
+          date: d.date || "",
+          month: fundEntryMonth(d),
+          source: "Allocated to Rep",
+          ref: `${d.id} → ${toName}${d.note ? " · " + d.note : ""}`,
+          amount: Number(d.amount || 0),
+          isOut: true,
+          proofKey: d.proofFile?.url ? `dist:${d.id}` : "",
+          proofFile: d.proofFile || null
+        });
+      });
+      (state.allocations || []).filter(a => a.fromManagerId === mgrId && (!periodOn || upToPeriodEnd(a.date))).forEach(a => {
+        const toName = getManager(a.managerId)?.name || a.managerId;
+        rows.push({
+          date: a.date || "",
+          month: fundEntryMonth(a),
+          source: "Transferred to Supervisor",
+          ref: `${a.id} → ${toName}${a.note ? " · " + a.note : ""}`,
+          amount: Number(a.amount || 0),
+          isOut: true,
+          proofKey: a.proofFile?.url ? `alloc:${a.id}` : "",
+          proofFile: a.proofFile || null
+        });
+      });
+      return rows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    })() : [];
+    const activeSessForDrawer = getActiveSession();
+    const isRoleLockedDrawer = Boolean(activeSessForDrawer && (activeSessForDrawer.role || state.requireAuth));
+    const canShowDrawerSubmit = isMgrPool
+      ? (getSelfSubmitAccount(ui.role, ui.actorId)?.id === rep.id)
+      : ((ui.role === "admin" && !isRoleLockedDrawer) || (ui.role === "rep" && ui.actorId === rep.id));
 
-    document.getElementById("drawerTitle").textContent = `${rep.name} (${rep.code})`;
-    document.getElementById("drawerSub").textContent = `${c?.name} · ${t?.name}${rep.hq ? ` · HQ: ${rep.hq}` : ""}${rep.status ? ` · ${rep.status}` : ""} · Manager: ${m?.name}${periodOn ? ` · Period: ${periodDisplayLabel()}` : ""}`;
+    document.getElementById("drawerTitle").textContent = isMgrPool
+      ? `${rep.name} (${rep.code}) — Own Pool`
+      : `${rep.name} (${rep.code})`;
+    document.getElementById("drawerSub").textContent = isMgrPool
+      ? `${c?.name || ""} · ${t?.name || ""}${rep.hq ? ` · HQ: ${rep.hq}` : ""}${rm ? ` · Reporting Mgr: ${rm.name}` : ""}${periodOn ? ` · Period: ${periodDisplayLabel()}` : ""}`
+      : `${c?.name} · ${t?.name}${rep.hq ? ` · HQ: ${rep.hq}` : ""}${rep.status ? ` · ${rep.status}` : ""} · Manager: ${m?.name}${periodOn ? ` · Period: ${periodDisplayLabel()}` : ""}`;
     document.getElementById("drawerBody").innerHTML = `
       ${periodOn ? `<div class="notice" style="justify-content:space-between; flex-wrap:wrap; margin-bottom:12px;">
         <span><strong>Report Period:</strong> ${escHtml(periodDisplayLabel())} (closing balance as of period end)</span>
         <button type="button" class="btn btn-secondary btn-sm" id="drawerClearPeriodBtn">Clear Period</button>
       </div>` : ""}
       <div class="balance-strip" style="grid-template-columns:repeat(2,1fr); margin-bottom:16px;">
-        <div class="bal-item"><span>Funds Received</span><strong class="num">${fmtMoney(rs.received, rep.countryId)}</strong></div>
+        <div class="bal-item"><span>${isMgrPool ? "Retained Own Pool" : "Funds Received"}</span><strong class="num">${fmtMoney(rs.received, rep.countryId)}</strong></div>
         <div class="bal-item"><span>Available Balance</span><strong class="num">${fmtMoney(rs.available, rep.countryId)}</strong></div>
         <div class="bal-item"><span>Approved Spend</span><strong class="num">${fmtMoney(rs.approved, rep.countryId)}</strong></div>
         <div class="bal-item"><span>Pending Validation</span><strong class="num">${fmtMoney(rs.pending, rep.countryId)}</strong></div>
       </div>
 
       <div class="flex-between mb-16" style="flex-wrap:wrap; gap:8px;">
-        <strong class="small muted">FUND RECEIPTS &amp; ADVANCES (${funds.length})</strong>
+        <strong class="small muted">${isMgrPool ? `FUND ALLOCATIONS &amp; TRANSFERS (${mgrLedgerRows.length})` : `FUND RECEIPTS &amp; ADVANCES (${funds.length})`}</strong>
         <div class="flex-center" style="flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" id="drawerEmailMgrBtn" title="Open pre-filled email summary to Manager">✉ Email Manager</button>
           <button class="btn btn-secondary btn-sm" id="drawerExportCsvBtn" title="Download Excel-ready CSV of all activities by this rep">Activity CSV</button>
           <button class="btn btn-secondary btn-sm" id="drawerPrintBtn" title="Print or Save as PDF">Print / PDF</button>
-          ${ui.role !== "finance" ? `<button class="btn btn-primary btn-sm" id="drawerSubmitActBtn">+ Submit Activity for Rep</button>` : ""}
+          ${canShowDrawerSubmit ? `<button class="btn btn-primary btn-sm" id="drawerSubmitActBtn">${isMgrPool ? "+ Submit Own Activity" : "+ Submit Activity for Rep"}</button>` : ""}
         </div>
       </div>
       <div class="table-wrap card mb-16">
         <table>
           <thead><tr><th>Date</th><th>Source</th><th>Reference</th><th class="text-right">Amount</th></tr></thead>
           <tbody>
-            ${funds.map(d => {
-              const fm = fundEntryMonth(d);
-              const pfBtn = d.proofFile?.url ? ` <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:11px; margin-left:4px;" data-drawer-fund-proof="dist:${escHtml(d.id)}">${isPdfFile(d.proofFile) ? "View PDF" : "View Proof"}</button>` : "";
-              return `<tr><td class="num">${d.date}${fm ? `<div class="small muted"><span class="badge badge-slate num">${escHtml(fm)}</span></div>` : ""}</td><td>Manager Advance</td><td>${escHtml(d.id)} · ${escHtml(d.note)}${pfBtn}</td><td class="text-right num fw-700" style="color:var(--emerald)">+${fmtMoney(d.amount, rep.countryId)}</td></tr>`;
-            }).join("")}
-            ${repsLogs.map(r => {
-              const fm = fundEntryMonth(r);
-              const pfBtn = r.proofFile?.url ? ` <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:11px; margin-left:4px;" data-drawer-fund-proof="report:${escHtml(r.id)}">${isPdfFile(r.proofFile) ? "View PDF" : "View Proof"}</button>` : "";
-              return `<tr><td class="num">${r.date}${fm ? `<div class="small muted"><span class="badge badge-slate num">${escHtml(fm)}</span></div>` : ""}</td><td><span class="badge badge-teal">Rep Reported</span></td><td>${escHtml(r.reference)}${pfBtn}</td><td class="text-right num fw-600">${fmtMoney(r.amount, rep.countryId)}</td></tr>`;
-            }).join("")}
-            ${!funds.length && !repsLogs.length ? `<tr><td colspan="4" class="empty-state">No funds recorded yet.</td></tr>` : ""}
+            ${isMgrPool ? (
+              mgrLedgerRows.length ? mgrLedgerRows.map(row => {
+                const pfBtn = row.proofKey ? ` <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:11px; margin-left:4px;" data-drawer-fund-proof="${escHtml(row.proofKey)}">${isPdfFile(row.proofFile) ? "View PDF" : "View Proof"}</button>` : "";
+                return `<tr><td class="num">${escHtml(row.date)}${row.month ? `<div class="small muted"><span class="badge badge-slate num">${escHtml(row.month)}</span></div>` : ""}</td><td>${escHtml(row.source)}</td><td>${escHtml(row.ref)}${pfBtn}</td><td class="text-right num fw-700" style="color:${row.isOut ? "var(--rose)" : "var(--emerald)"}">${row.isOut ? "-" : "+"}${fmtMoney(row.amount, rep.countryId)}</td></tr>`;
+              }).join("") : `<tr><td colspan="4" class="empty-state">No funds recorded yet.</td></tr>`
+            ) : `
+              ${funds.map(d => {
+                const fm = fundEntryMonth(d);
+                const pfBtn = d.proofFile?.url ? ` <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:11px; margin-left:4px;" data-drawer-fund-proof="dist:${escHtml(d.id)}">${isPdfFile(d.proofFile) ? "View PDF" : "View Proof"}</button>` : "";
+                return `<tr><td class="num">${d.date}${fm ? `<div class="small muted"><span class="badge badge-slate num">${escHtml(fm)}</span></div>` : ""}</td><td>Manager Advance</td><td>${escHtml(d.id)} · ${escHtml(d.note)}${pfBtn}</td><td class="text-right num fw-700" style="color:var(--emerald)">+${fmtMoney(d.amount, rep.countryId)}</td></tr>`;
+              }).join("")}
+              ${repsLogs.map(r => {
+                const fm = fundEntryMonth(r);
+                const pfBtn = r.proofFile?.url ? ` <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; font-size:11px; margin-left:4px;" data-drawer-fund-proof="report:${escHtml(r.id)}">${isPdfFile(r.proofFile) ? "View PDF" : "View Proof"}</button>` : "";
+                return `<tr><td class="num">${r.date}${fm ? `<div class="small muted"><span class="badge badge-slate num">${escHtml(fm)}</span></div>` : ""}</td><td><span class="badge badge-teal">Rep Reported</span></td><td>${escHtml(r.reference)}${pfBtn}</td><td class="text-right num fw-600">${fmtMoney(r.amount, rep.countryId)}</td></tr>`;
+              }).join("")}
+              ${!funds.length && !repsLogs.length ? `<tr><td colspan="4" class="empty-state">No funds recorded yet.</td></tr>` : ""}
+            `}
           </tbody>
         </table>
       </div>
@@ -7066,15 +7166,21 @@ import {
     document.getElementById("drawerPrintBtn").onclick = () => {
       printActivityReport(
         acts,
-        `Delegate Activity Report — ${rep.name} (${rep.code})`,
-        `${c?.name || ""} · ${t?.name || ""}${rep.hq ? ` · HQ: ${rep.hq}` : ""} · Supervisor: ${m?.name || ""}${hasPeriodFilter() ? ` · Period: ${periodDisplayLabel()}` : ""}`
+        isMgrPool
+          ? `Manager Own Activity Report — ${rep.name} (${rep.code})`
+          : `Delegate Activity Report — ${rep.name} (${rep.code})`,
+        isMgrPool
+          ? `${c?.name || ""} · ${t?.name || ""}${rep.hq ? ` · HQ: ${rep.hq}` : ""} · Reporting Mgr: ${rm?.name || ""}${hasPeriodFilter() ? ` · Period: ${periodDisplayLabel()}` : ""}`
+          : `${c?.name || ""} · ${t?.name || ""}${rep.hq ? ` · HQ: ${rep.hq}` : ""} · Supervisor: ${m?.name || ""}${hasPeriodFilter() ? ` · Period: ${periodDisplayLabel()}` : ""}`
       );
     };
     const dSubBtn = document.getElementById("drawerSubmitActBtn");
     if (dSubBtn) dSubBtn.onclick = () => {
       document.getElementById("drawerBackdrop").classList.remove("open");
-      ui.role = "rep";
-      ui.actorId = rep.id;
+      if (!isMgrPool && ui.role === "admin" && !isRoleLockedDrawer) {
+        ui.role = "rep";
+        ui.actorId = rep.id;
+      }
       ui.view = "submit";
       render();
     };
@@ -7082,7 +7188,11 @@ import {
     document.getElementById("drawerBody").querySelectorAll("[data-drawer-fund-proof]").forEach(btn => {
       btn.onclick = () => {
         const [ftype, fid] = String(btn.dataset.drawerFundProof || "").split(":");
-        const src = ftype === "dist" ? funds.find(x => x.id === fid) : repsLogs.find(x => x.id === fid);
+        const src = ftype === "alloc"
+          ? (state.allocations || []).find(x => x.id === fid)
+          : ftype === "dist"
+            ? (state.distributions || []).find(x => x.id === fid)
+            : (state.repReports || []).find(x => x.id === fid);
         if (src?.proofFile?.url) openProofPreview(src.proofFile, `Transfer Proof — ${src.id}`);
       };
     });
@@ -7175,7 +7285,12 @@ import {
           <label>Medical Rep (${availReps.length})</label>
           <select id="fRep">
             <option value="all">All Medical Reps</option>
-            ${availReps.map(r => `<option value="${r.id}" ${selectedRepVal === r.id ? "selected" : ""}>${escHtml(r.name)} (${escHtml(r.code)})</option>`).join("")}
+            ${availMgrs.length ? `<optgroup label="Managers / Supervisors (Own Activity)">
+              ${availMgrs.map(m => `<option value="mgr:${m.id}" ${selectedRepVal === `mgr:${m.id}` ? "selected" : ""}>${escHtml(m.name)} (${escHtml(m.empId || m.id)}) — Own Pool</option>`).join("")}
+            </optgroup>` : ""}
+            <optgroup label="Medical Reps">
+              ${availReps.map(r => `<option value="${r.id}" ${selectedRepVal === r.id ? "selected" : ""}>${escHtml(r.name)} (${escHtml(r.code)})</option>`).join("")}
+            </optgroup>
           </select>
         </div>` : ""}
         ${showActivity ? `
@@ -7357,10 +7472,18 @@ import {
         return { label: m.name, shortLabel: m.name.split(" ")[0], sub: `${t?.name}`, countryId: m.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else {
-      chartItems = sc.reps.map(r => {
+      const ownItems = ui.role !== "rep"
+        ? sc.managers.map(m => {
+            const ownRs = repStats(`mgr:${m.id}`, true);
+            if (!(ownRs.count > 0 || ownRs.received > 0)) return null;
+            return { label: `${m.empId || m.id} ${m.name} (Own Pool)`, shortLabel: m.empId || m.id, sub: getTeam(m.teamId)?.name, countryId: m.countryId, given: ownRs.received, distributed: ownRs.received, spent: ownRs.approved, pending: ownRs.pending, balance: ownRs.available };
+          }).filter(Boolean)
+        : [];
+      const repItems = sc.reps.map(r => {
         const rs = repStats(r.id, true);
         return { label: `${r.code} ${r.name}`, shortLabel: r.code, sub: getTeam(r.teamId)?.name, countryId: r.countryId, given: rs.received, distributed: rs.received, spent: rs.approved, pending: rs.pending, balance: rs.available };
-      }).sort((a, b) => (b.spent + b.pending) - (a.spent + a.pending));
+      });
+      chartItems = [...ownItems, ...repItems].sort((a, b) => (b.spent + b.pending) - (a.spent + a.pending));
     }
 
     // Activity breakdown
@@ -7426,7 +7549,23 @@ import {
     } else {
       drillTitle = "Medical Rep-Wise Balances (Click a Rep for Full Ledger & Photos)";
       drillHead = "<tr><th>Code</th><th>Medical Rep</th><th>Team</th><th class='text-right'>Funds Received</th><th class='text-right'>Approved Spend</th><th class='text-right'>Pending</th><th class='text-right'>Available Balance</th><th class='text-center'>Activities</th></tr>";
-      drillBody = sc.reps.map(r => {
+      const mgrOwnDrillRows = ui.role !== "rep"
+        ? sc.managers.filter(m => ui.drillRep === "all" || ui.drillRep === `mgr:${m.id}`).map(m => {
+            const ownId = `mgr:${m.id}`;
+            const ownRs = repStats(ownId, true);
+            return `<tr class="clickable" data-open-rep="${ownId}" style="background:#f0f5ff;">
+              <td style="border-left:3px solid var(--primary);"><span class="badge badge-blue num">${escHtml(m.empId || m.id)}</span></td>
+              <td><strong>${escHtml(m.name)}</strong> <span class="badge badge-blue">Own Activity / Pool</span>${m.hq ? `<div class="small muted">HQ: ${escHtml(m.hq)}</div>` : ""}</td>
+              <td>${escHtml(getTeam(m.teamId)?.name)}</td>
+              <td class="text-right num fw-600">${fmtMoney(ownRs.received, m.countryId)}</td>
+              <td class="text-right num" style="color:var(--primary)">${fmtMoney(ownRs.approved, m.countryId)}</td>
+              <td class="text-right num" style="color:var(--amber)">${fmtMoney(ownRs.pending, m.countryId)}</td>
+              <td class="text-right num fw-700" style="color:${ownRs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(ownRs.available, m.countryId)}</td>
+              <td class="text-center num">${ownRs.count}</td>
+            </tr>`;
+          }).join("")
+        : "";
+      drillBody = mgrOwnDrillRows + sc.reps.map(r => {
         const rs = repStats(r.id, true);
         return `<tr class="clickable" data-open-rep="${r.id}">
           <td><span class="badge badge-slate num">${escHtml(r.code)}</span></td>
@@ -7707,10 +7846,16 @@ import {
         return { label: m.name, sub: `${t?.name}`, countryId: m.countryId, given: ms.given, distributed: ms.distributed, spent: ms.approved, pending: ms.pending, balance: ms.totalFinalBalance };
       });
     } else {
-      chartItems = sc.reps.map(r => {
+      const ownItems = sc.managers.map(m => {
+        const ownRs = repStats(`mgr:${m.id}`, true);
+        if (!(ownRs.count > 0 || ownRs.received > 0)) return null;
+        return { label: `${m.empId || m.id} ${m.name} (Own Pool)`, sub: getTeam(m.teamId)?.name, countryId: m.countryId, given: ownRs.received, distributed: ownRs.received, spent: ownRs.approved, pending: ownRs.pending, balance: ownRs.available };
+      }).filter(Boolean);
+      const repItems = sc.reps.map(r => {
         const rs = repStats(r.id, true);
         return { label: `${r.code} ${r.name}`, sub: getTeam(r.teamId)?.name, countryId: r.countryId, given: rs.received, distributed: rs.received, spent: rs.approved, pending: rs.pending, balance: rs.available };
-      }).sort((a, b) => (b.spent + b.pending) - (a.spent + a.pending));
+      });
+      chartItems = [...ownItems, ...repItems].sort((a, b) => (b.spent + b.pending) - (a.spent + a.pending));
     }
 
     hubBody.innerHTML = `
@@ -7778,7 +7923,10 @@ import {
       const pctSpent = ms.given ? (ms.approved / ms.given) * 100 : 0;
       const pctPend = ms.given ? (ms.pending / ms.given) * 100 : 0;
       const pctAvail = ms.given ? (ms.totalFinalBalance / ms.given) * 100 : 0;
-      const expanded = (ui.role === "manager" && sc.managers.length === 1) || ui.expandedManager === m.id;
+      const ownRepId = `mgr:${m.id}`;
+      const showOwnPoolRow = ui.drillRep === "all" || ui.drillRep === ownRepId;
+      const ownRs = showOwnPoolRow ? repStats(ownRepId, true) : null;
+      const expanded = ((ui.role === "manager" || ui.role === "reporting_manager") && sc.managers.length === 1) || ui.drillRep === ownRepId || ui.expandedManager === m.id;
       const myReps = state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep));
       return `
         <tr class="clickable" data-expand-m="${m.id}">
@@ -7799,13 +7947,25 @@ import {
           <td colspan="11">
             <div class="expand-inner">
               <div class="flex-between" style="margin-bottom:10px;">
-                <strong class="small">Distribution to Medical Reps under ${escHtml(m.name)} (${myReps.length} reps)</strong>
+                <strong class="small">Distribution &amp; Own Activity under ${escHtml(m.name)} (Own Pool + ${myReps.length} reps)</strong>
                 <span class="small muted">Manager Undistributed Pool: <strong>${fmtMoney(ms.undistributed, m.countryId)}</strong></span>
               </div>
               <div class="table-wrap card">
                 <table>
                   <thead><tr><th>Code</th><th>Medical Rep</th><th class="text-right">Distributed / Received</th><th class="text-right">Approved Spend</th><th class="text-right">Pending</th><th class="text-right">Final Rep Balance</th><th class="text-center">Action</th></tr></thead>
                   <tbody>
+                    ${showOwnPoolRow && ownRs ? `<tr style="background:#f0f5ff;">
+                      <td style="border-left:3px solid var(--primary);"><span class="badge badge-blue num">${escHtml(m.empId || m.id)}</span></td>
+                      <td><strong>${escHtml(m.name)}</strong> <span class="badge badge-blue">Own Activity / Pool</span>${m.hq ? `<div class="small muted">HQ: ${escHtml(m.hq)}</div>` : ""}</td>
+                      <td class="text-right num">${fmtMoney(ownRs.received, m.countryId)}<div class="small muted">Retained Pool</div></td>
+                      <td class="text-right num" style="color:var(--primary)">${fmtMoney(ownRs.approved, m.countryId)}</td>
+                      <td class="text-right num" style="color:var(--amber)">${fmtMoney(ownRs.pending, m.countryId)}</td>
+                      <td class="text-right num fw-700" style="color:${ownRs.available < 0 ? "var(--rose)" : "var(--emerald)"}">${fmtMoney(ownRs.available, m.countryId)}</td>
+                      <td class="text-center" style="white-space:nowrap;">
+                        <button class="btn btn-secondary btn-sm" data-open-rep="${ownRepId}">View Ledger</button>
+                        <button class="btn btn-primary btn-sm" data-export-rep="${ownRepId}" title="Download all own activities for this manager as Excel CSV">CSV</button>
+                      </td>
+                    </tr>` : ""}
                     ${myReps.map(r => {
                       const rs = repStats(r.id, true);
                       return `<tr>
@@ -8493,6 +8653,12 @@ import {
       const ms = managerStats(m.id, true);
       const c = getCountry(m.countryId)?.name || "";
       const t = getTeam(m.teamId)?.name || "";
+      const ownRepId = `mgr:${m.id}`;
+      if (ui.drillRep === "all" || ui.drillRep === ownRepId) {
+        const ownRs = repStats(ownRepId, true);
+        lines.push([pLabel, c, t, m.name, m.empId || m.id, `${m.name} (Own Pool)`, ms.given, ms.undistributed, ownRs.received, ownRs.approved, ownRs.pending, ownRs.available]
+          .map(csvCell).join(","));
+      }
       state.reps.filter(r => r.managerId === m.id && (ui.drillRep === "all" || r.id === ui.drillRep)).forEach(r => {
         const rs = repStats(r.id, true);
         lines.push([pLabel, c, t, m.name, r.code, r.name, ms.given, ms.undistributed, rs.received, rs.approved, rs.pending, rs.available]
